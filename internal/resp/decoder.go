@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"io"
+	"strconv"
 )
 
 var crlf = []byte("\r\n")
@@ -25,20 +26,28 @@ func (d *Decoder) Decode() (Value, error) {
 
 	switch Type(prefix) {
 	case SimpleString, Error:
-		line, err := d.reader.ReadBytes('\n')
+		line, err := d.readLine()
 		if err != nil {
-			if err == io.EOF {
-				return Value{}, io.ErrUnexpectedEOF
-			}
 			return Value{}, err
-		}
-		if !hasCRLF(line) {
-			return Value{}, ErrNoCRLF
 		}
 		return Value{
 			Type: Type(prefix),
-			Data: trimCRLF(line),
+			Data: line,
 		}, nil
+	case Integer:
+		line, err := d.readLine()
+		if err != nil {
+			return Value{}, err
+		}
+		number, err := strconv.ParseInt(string(line), 10, 64)
+		if err != nil {
+			return Value{}, err
+		}
+		return Value{
+			Type:    Integer,
+			Integer: number,
+		}, nil
+
 	default:
 		return Value{}, ErrUnknownRespType
 	}
@@ -50,4 +59,18 @@ func trimCRLF(data []byte) []byte {
 
 func hasCRLF(data []byte) bool {
 	return bytes.HasSuffix(data, crlf)
+}
+
+func (d *Decoder) readLine() ([]byte, error) {
+	line, err := d.reader.ReadBytes('\n')
+	if err != nil {
+		if err == io.EOF {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	if !hasCRLF(line) {
+		return nil, ErrNoCRLF
+	}
+	return trimCRLF(line), nil
 }

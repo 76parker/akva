@@ -2,6 +2,8 @@ package resp_test
 
 import (
 	"gokv/internal/resp"
+	"io"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -10,26 +12,57 @@ import (
 )
 
 type decoderTestSuite struct {
-	Type  resp.Type
-	Input string
-	Data  []byte
+	Name    string
+	Type    resp.Type
+	Input   string
+	Data    []byte
+	Integer int64
+	Err     error
 }
 
-var testSuite = []decoderTestSuite{
-	decoderTestSuite{Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
-	decoderTestSuite{Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
+var validTestSuite = []decoderTestSuite{
+	{Name: "simple string", Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
+	{Name: "error", Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
+	{Name: "positive integer", Type: resp.Integer, Input: ":42\r\n", Integer: 42},
+	{Name: "negative integer", Type: resp.Integer, Input: ":-7\r\n", Integer: -7},
+	{Name: "large integer", Type: resp.Integer, Input: ":10000000\r\n", Integer: 10000000},
+	{Name: "larger integer", Type: resp.Integer, Input: ":9999999999\r\n", Integer: 9999999999},
+	{Name: "large negative integer", Type: resp.Integer, Input: ":-9999999999\r\n", Integer: -9999999999},
+}
+
+var invalidTestSuite = []decoderTestSuite{
+	{Name: "unknown prefix", Input: "?value\r\n", Err: resp.ErrUnknownRespType},
+	{Name: "missing carriage return", Input: "+OK\n", Err: resp.ErrNoCRLF},
+	{Name: "truncated string", Input: "+OK", Err: io.ErrUnexpectedEOF},
+	{Name: "truncated error", Input: "-ERR", Err: io.ErrUnexpectedEOF},
+	{Name: "truncated integer", Input: ":42\r", Err: io.ErrUnexpectedEOF},
+	{Name: "invalid integer", Input: ":abc\r\n", Err: strconv.ErrSyntax},
+	{Name: "empty integer", Input: ":\r\n", Err: strconv.ErrSyntax},
+	{Name: "integer overflow", Input: ":9223372036854775808\r\n", Err: strconv.ErrRange},
 }
 
 func TestDecoder(t *testing.T) {
 
-	t.Run("valid_input_readers", func(t *testing.T) {
-		for _, expected := range testSuite {
-			reader := strings.NewReader(expected.Input)
-			decoder := resp.NewDecoder(reader)
-			value, err := decoder.Decode()
-			require.NoError(t, err)
-			assert.Equal(t, expected.Type, value.Type)
-			assert.Equal(t, expected.Data, value.Data)
+	t.Run("valid_inputs", func(t *testing.T) {
+		for _, expected := range validTestSuite {
+			t.Run(expected.Name, func(t *testing.T) {
+				reader := strings.NewReader(expected.Input)
+				decoder := resp.NewDecoder(reader)
+				value, err := decoder.Decode()
+				require.NoError(t, err)
+				assert.Equal(t, expected.Type, value.Type)
+				assert.Equal(t, expected.Data, value.Data)
+				assert.Equal(t, expected.Integer, value.Integer)
+			})
+		}
+	})
+	t.Run("invalid_inputs", func(t *testing.T) {
+		for _, tc := range invalidTestSuite {
+			t.Run(tc.Name, func(t *testing.T) {
+				decoder := resp.NewDecoder(strings.NewReader(tc.Input))
+				_, err := decoder.Decode()
+				require.ErrorIs(t, err, tc.Err)
+			})
 		}
 	})
 
