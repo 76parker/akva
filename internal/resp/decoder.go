@@ -10,7 +10,9 @@ import (
 var crlf = []byte("\r\n")
 
 const (
-	maxLengthBytesSize = 64 * 1024 * 1024
+	maxHeaderSizeBytes = 64 * 1024
+	maxBulkSizeBytes   = 64 * 1024 * 1024
+	maxArrayDepth      = 128
 )
 
 type Decoder struct {
@@ -23,6 +25,11 @@ func NewDecoder(r io.Reader) *Decoder {
 
 // Decode read first byte and define type of value
 func (d *Decoder) Decode() (Value, error) {
+	return d.decode(0)
+}
+
+// TODO: refactor this method (use "Extract Method" and extract type parsing logic into smaller methods)
+func (d *Decoder) decode(depth int) (Value, error) {
 	prefix, err := d.reader.ReadByte()
 	if err != nil {
 		return Value{}, err
@@ -63,7 +70,7 @@ func (d *Decoder) Decode() (Value, error) {
 		if length == -1 {
 			return Value{Type: BulkString, Null: true}, nil
 		}
-		if length < 0 || length > maxLengthBytesSize {
+		if length < 0 || length > maxBulkSizeBytes {
 			return Value{}, ErrInvalidBulkLength
 		}
 
@@ -88,6 +95,47 @@ func (d *Decoder) Decode() (Value, error) {
 			Type: BulkString,
 			Data: data,
 		}, err
+	case Array:
+		if depth >= maxArrayDepth {
+			return Value{}, ErrArrayTooDeep
+		}
+		line, err := d.readLine()
+		if err != nil {
+			return Value{}, err
+		}
+		argCount, err := strconv.ParseInt(string(line), 10, 64)
+		if err != nil {
+			return Value{}, err
+		}
+
+		isNullArray := argCount == -1
+		if isNullArray {
+			return Value{Type: Array, Null: true}, nil
+		}
+
+		isInvalidArray := argCount < 0 || argCount > 1_000_000
+		if isInvalidArray {
+			return Value{}, ErrInvalidArray
+		}
+
+		elements := make([]Value, int(argCount))
+
+		for i := range elements {
+			element, err := d.decode(depth + 1)
+			if err != nil {
+				if err == io.EOF {
+					return Value{}, io.ErrUnexpectedEOF
+				}
+				return Value{}, err
+			}
+
+			elements[i] = element
+		}
+		return Value{
+			Type:  Array,
+			Array: elements,
+		}, nil
+
 	default:
 		return Value{}, ErrUnknownRespType
 	}
@@ -102,15 +150,34 @@ func hasCRLF(data []byte) bool {
 }
 
 func (d *Decoder) readLine() ([]byte, error) {
-	line, err := d.reader.ReadBytes('\n')
-	if err != nil {
+	var line []byte
+
+	for {
+		part, err := d.reader.ReadSlice('\n')
+
+		if len(line)+len(part) > maxHeaderSizeBytes+2 {
+			return nil, ErrHeaderLineIsTooBig
+		}
+		line = append(line, part...)
+
+		if err == bufio.ErrBufferFull {
+			continue
+		}
 		if err == io.EOF {
 			return nil, io.ErrUnexpectedEOF
 		}
-		return nil, err
+		if err != nil {
+			return nil, err
+		}
+
+		if !hasCRLF(line) {
+			return nil, ErrNoCRLF
+		}
+
+		line = trimCRLF(line)
+		if len(line) > maxHeaderSizeBytes {
+			return nil, ErrHeaderLineIsTooBig
+		}
+		return line, nil
 	}
-	if !hasCRLF(line) {
-		return nil, ErrNoCRLF
-	}
-	return trimCRLF(line), nil
 }

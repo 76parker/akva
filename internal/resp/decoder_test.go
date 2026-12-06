@@ -12,27 +12,34 @@ import (
 )
 
 type decoderTestSuite struct {
-	Name    string
-	Type    resp.Type
-	Input   string
-	Data    []byte
-	Integer int64
-	Null    bool
-	Err     error
+	Name  string
+	Input string
+	Err   error
+	resp.Value
 }
 
 var validTestSuite = []decoderTestSuite{
-	{Name: "simple string", Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
-	{Name: "error", Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
-	{Name: "positive integer", Type: resp.Integer, Input: ":42\r\n", Integer: 42},
-	{Name: "negative integer", Type: resp.Integer, Input: ":-7\r\n", Integer: -7},
-	{Name: "large integer", Type: resp.Integer, Input: ":10000000\r\n", Integer: 10000000},
-	{Name: "larger integer", Type: resp.Integer, Input: ":9999999999\r\n", Integer: 9999999999},
-	{Name: "large negative integer", Type: resp.Integer, Input: ":-9999999999\r\n", Integer: -9999999999},
-	{Name: "bulk string", Type: resp.BulkString, Input: "$5\r\nhello\r\n", Data: []byte("hello")},
-	{Name: "empty bulk string", Type: resp.BulkString, Input: "$0\r\n\r\n", Data: []byte{}},
-	{Name: "null bulk string", Type: resp.BulkString, Input: "$-1\r\n", Null: true},
-	{Name: "bulk string with CRLF and null byte", Type: resp.BulkString, Input: "$4\r\na\r\n\x00\r\n", Data: []byte("a\r\n\x00")},
+	{Name: "simple string", Input: "+OK\r\n", Value: resp.Value{Type: resp.SimpleString, Data: []byte("OK")}},
+	{Name: "error", Input: "-ERR failed\r\n", Value: resp.Value{Type: resp.Error, Data: []byte("ERR failed")}},
+	{Name: "positive integer", Input: ":42\r\n", Value: resp.Value{Type: resp.Integer, Integer: 42}},
+	{Name: "negative integer", Input: ":-7\r\n", Value: resp.Value{Type: resp.Integer, Integer: -7}},
+	{Name: "large integer", Input: ":10000000\r\n", Value: resp.Value{Type: resp.Integer, Integer: 10000000}},
+	{Name: "larger integer", Input: ":9999999999\r\n", Value: resp.Value{Type: resp.Integer, Integer: 9999999999}},
+	{Name: "large negative integer", Input: ":-9999999999\r\n", Value: resp.Value{Type: resp.Integer, Integer: -9999999999}},
+	{Name: "bulk string", Input: "$5\r\nhello\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte("hello")}},
+	{Name: "empty bulk string", Input: "$0\r\n\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte{}}},
+	{Name: "null bulk string", Input: "$-1\r\n", Value: resp.Value{Type: resp.BulkString, Null: true}},
+	{Name: "bulk string with CRLF and null byte", Input: "$4\r\na\r\n\x00\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte("a\r\n\x00")}},
+	{Name: "empty array", Input: "*0\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{}}},
+	{Name: "null array", Input: "*-1\r\n", Value: resp.Value{Type: resp.Array, Null: true}},
+	{Name: "array with command", Input: "*2\r\n$3\r\nGET\r\n$4\r\nname\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{
+		{Type: resp.BulkString, Data: []byte("GET")},
+		{Type: resp.BulkString, Data: []byte("name")},
+	}}},
+	{Name: "nested array", Input: "*2\r\n:42\r\n*1\r\n+OK\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{
+		{Type: resp.Integer, Integer: 42},
+		{Type: resp.Array, Array: []resp.Value{{Type: resp.SimpleString, Data: []byte("OK")}}},
+	}}},
 }
 
 var invalidTestSuite = []decoderTestSuite{
@@ -51,6 +58,11 @@ var invalidTestSuite = []decoderTestSuite{
 	{Name: "missing bulk terminator", Input: "$3\r\nabc", Err: io.ErrUnexpectedEOF},
 	{Name: "truncated bulk terminator", Input: "$3\r\nabc\r", Err: io.ErrUnexpectedEOF},
 	{Name: "invalid bulk terminator", Input: "$3\r\nabcXX", Err: resp.ErrNoCRLF},
+	{Name: "invalid array length", Input: "*abc\r\n", Err: strconv.ErrSyntax},
+	{Name: "negative array length", Input: "*-2\r\n", Err: resp.ErrInvalidArray},
+	{Name: "array length too large", Input: "*1000001\r\n", Err: resp.ErrInvalidArray},
+	{Name: "truncated array", Input: "*1\r\n", Err: io.ErrUnexpectedEOF},
+	{Name: "truncated nested array", Input: "*1\r\n*1\r\n", Err: io.ErrUnexpectedEOF},
 }
 
 func TestDecoder(t *testing.T) {
@@ -62,10 +74,7 @@ func TestDecoder(t *testing.T) {
 				decoder := resp.NewDecoder(reader)
 				value, err := decoder.Decode()
 				require.NoError(t, err)
-				assert.Equal(t, expected.Type, value.Type)
-				assert.Equal(t, expected.Data, value.Data)
-				assert.Equal(t, expected.Integer, value.Integer)
-				assert.Equal(t, expected.Null, value.Null)
+				assert.Equal(t, expected.Value, value)
 			})
 		}
 	})
@@ -79,4 +88,27 @@ func TestDecoder(t *testing.T) {
 		}
 	})
 
+}
+
+func TestDecoderArrayDepth(t *testing.T) {
+	t.Run("accepts 128 nested arrays", func(t *testing.T) {
+		input := strings.Repeat("*1\r\n", 128) + ":42\r\n"
+		decoder := resp.NewDecoder(strings.NewReader(input))
+		value, err := decoder.Decode()
+		require.NoError(t, err)
+
+		for i := 0; i < 128; i++ {
+			require.Equal(t, resp.Array, value.Type)
+			require.Len(t, value.Array, 1)
+			value = value.Array[0]
+		}
+		assert.Equal(t, resp.Value{Type: resp.Integer, Integer: 42}, value)
+	})
+
+	t.Run("rejects 129 nested arrays", func(t *testing.T) {
+		input := strings.Repeat("*1\r\n", 129) + ":42\r\n"
+		decoder := resp.NewDecoder(strings.NewReader(input))
+		_, err := decoder.Decode()
+		require.ErrorIs(t, err, resp.ErrArrayTooDeep)
+	})
 }
