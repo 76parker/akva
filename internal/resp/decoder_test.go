@@ -17,6 +17,7 @@ type decoderTestSuite struct {
 	Input   string
 	Data    []byte
 	Integer int64
+	Null    bool
 	Err     error
 }
 
@@ -28,6 +29,10 @@ var validTestSuite = []decoderTestSuite{
 	{Name: "large integer", Type: resp.Integer, Input: ":10000000\r\n", Integer: 10000000},
 	{Name: "larger integer", Type: resp.Integer, Input: ":9999999999\r\n", Integer: 9999999999},
 	{Name: "large negative integer", Type: resp.Integer, Input: ":-9999999999\r\n", Integer: -9999999999},
+	{Name: "bulk string", Type: resp.BulkString, Input: "$5\r\nhello\r\n", Data: []byte("hello")},
+	{Name: "empty bulk string", Type: resp.BulkString, Input: "$0\r\n\r\n", Data: []byte{}},
+	{Name: "null bulk string", Type: resp.BulkString, Input: "$-1\r\n", Null: true},
+	{Name: "bulk string with CRLF and null byte", Type: resp.BulkString, Input: "$4\r\na\r\n\x00\r\n", Data: []byte("a\r\n\x00")},
 }
 
 var invalidTestSuite = []decoderTestSuite{
@@ -39,6 +44,13 @@ var invalidTestSuite = []decoderTestSuite{
 	{Name: "invalid integer", Input: ":abc\r\n", Err: strconv.ErrSyntax},
 	{Name: "empty integer", Input: ":\r\n", Err: strconv.ErrSyntax},
 	{Name: "integer overflow", Input: ":9223372036854775808\r\n", Err: strconv.ErrRange},
+	{Name: "invalid bulk length", Input: "$abc\r\n", Err: strconv.ErrSyntax},
+	{Name: "negative bulk length", Input: "$-2\r\n", Err: resp.ErrInvalidBulkLength},
+	{Name: "bulk length too large", Input: "$67108865\r\n", Err: resp.ErrInvalidBulkLength},
+	{Name: "truncated bulk data", Input: "$5\r\nhel", Err: io.ErrUnexpectedEOF},
+	{Name: "missing bulk terminator", Input: "$3\r\nabc", Err: io.ErrUnexpectedEOF},
+	{Name: "truncated bulk terminator", Input: "$3\r\nabc\r", Err: io.ErrUnexpectedEOF},
+	{Name: "invalid bulk terminator", Input: "$3\r\nabcXX", Err: resp.ErrNoCRLF},
 }
 
 func TestDecoder(t *testing.T) {
@@ -53,6 +65,7 @@ func TestDecoder(t *testing.T) {
 				assert.Equal(t, expected.Type, value.Type)
 				assert.Equal(t, expected.Data, value.Data)
 				assert.Equal(t, expected.Integer, value.Integer)
+				assert.Equal(t, expected.Null, value.Null)
 			})
 		}
 	})

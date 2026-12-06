@@ -9,6 +9,10 @@ import (
 
 var crlf = []byte("\r\n")
 
+const (
+	maxLengthBytesSize = 64 * 1024 * 1024
+)
+
 type Decoder struct {
 	reader *bufio.Reader
 }
@@ -47,7 +51,43 @@ func (d *Decoder) Decode() (Value, error) {
 			Type:    Integer,
 			Integer: number,
 		}, nil
+	case BulkString:
+		line, err := d.readLine()
+		if err != nil {
+			return Value{}, err
+		}
+		length, err := strconv.ParseInt(string(line), 10, 64)
+		if err != nil {
+			return Value{}, err
+		}
+		if length == -1 {
+			return Value{Type: BulkString, Null: true}, nil
+		}
+		if length < 0 || length > maxLengthBytesSize {
+			return Value{}, ErrInvalidBulkLength
+		}
 
+		data := make([]byte, int(length))
+		if _, err = io.ReadFull(d.reader, data); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return Value{}, io.ErrUnexpectedEOF
+			}
+			return Value{}, err
+		}
+		var ending [2]byte
+		if _, err := io.ReadFull(d.reader, ending[:]); err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return Value{}, io.ErrUnexpectedEOF
+			}
+			return Value{}, err
+		}
+		if ending != [2]byte{'\r', '\n'} {
+			return Value{}, ErrNoCRLF
+		}
+		return Value{
+			Type: BulkString,
+			Data: data,
+		}, err
 	default:
 		return Value{}, ErrUnknownRespType
 	}
