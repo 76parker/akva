@@ -8,7 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gokv/internal/resp"
+	"akva/internal/resp"
 )
 
 func TestDecoder(t *testing.T) {
