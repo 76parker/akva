@@ -23,7 +23,7 @@ func NewDecoder(r io.Reader) *Decoder {
 	return &Decoder{reader: bufio.NewReader(r)}
 }
 
-// Decode read first byte and define type of value
+// Decode reads and decodes the next RESP value from the input stream
 func (d *Decoder) Decode() (Value, error) {
 	return d.decode(0)
 }
