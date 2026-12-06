@@ -1,7 +1,6 @@
 package resp_test
 
 import (
-	"gokv/internal/resp"
 	"io"
 	"strconv"
 	"strings"
@@ -9,106 +8,279 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gokv/internal/resp"
 )
 
-type decoderTestSuite struct {
-	Name  string
-	Input string
-	Err   error
-	resp.Value
-}
-
-var validTestSuite = []decoderTestSuite{
-	{Name: "simple string", Input: "+OK\r\n", Value: resp.Value{Type: resp.SimpleString, Data: []byte("OK")}},
-	{Name: "error", Input: "-ERR failed\r\n", Value: resp.Value{Type: resp.Error, Data: []byte("ERR failed")}},
-	{Name: "positive integer", Input: ":42\r\n", Value: resp.Value{Type: resp.Integer, Integer: 42}},
-	{Name: "negative integer", Input: ":-7\r\n", Value: resp.Value{Type: resp.Integer, Integer: -7}},
-	{Name: "large integer", Input: ":10000000\r\n", Value: resp.Value{Type: resp.Integer, Integer: 10000000}},
-	{Name: "larger integer", Input: ":9999999999\r\n", Value: resp.Value{Type: resp.Integer, Integer: 9999999999}},
-	{Name: "large negative integer", Input: ":-9999999999\r\n", Value: resp.Value{Type: resp.Integer, Integer: -9999999999}},
-	{Name: "bulk string", Input: "$5\r\nhello\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte("hello")}},
-	{Name: "empty bulk string", Input: "$0\r\n\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte{}}},
-	{Name: "null bulk string", Input: "$-1\r\n", Value: resp.Value{Type: resp.BulkString, Null: true}},
-	{Name: "bulk string with CRLF and null byte", Input: "$4\r\na\r\n\x00\r\n", Value: resp.Value{Type: resp.BulkString, Data: []byte("a\r\n\x00")}},
-	{Name: "empty array", Input: "*0\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{}}},
-	{Name: "null array", Input: "*-1\r\n", Value: resp.Value{Type: resp.Array, Null: true}},
-	{Name: "array with command", Input: "*2\r\n$3\r\nGET\r\n$4\r\nname\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{
-		{Type: resp.BulkString, Data: []byte("GET")},
-		{Type: resp.BulkString, Data: []byte("name")},
-	}}},
-	{Name: "nested array", Input: "*2\r\n:42\r\n*1\r\n+OK\r\n", Value: resp.Value{Type: resp.Array, Array: []resp.Value{
-		{Type: resp.Integer, Integer: 42},
-		{Type: resp.Array, Array: []resp.Value{{Type: resp.SimpleString, Data: []byte("OK")}}},
-	}}},
-}
-
-var invalidTestSuite = []decoderTestSuite{
-	{Name: "unknown prefix", Input: "?value\r\n", Err: resp.ErrUnknownRespType},
-	{Name: "missing carriage return", Input: "+OK\n", Err: resp.ErrNoCRLF},
-	{Name: "truncated string", Input: "+OK", Err: io.ErrUnexpectedEOF},
-	{Name: "truncated error", Input: "-ERR", Err: io.ErrUnexpectedEOF},
-	{Name: "truncated integer", Input: ":42\r", Err: io.ErrUnexpectedEOF},
-	{Name: "invalid integer", Input: ":abc\r\n", Err: strconv.ErrSyntax},
-	{Name: "empty integer", Input: ":\r\n", Err: strconv.ErrSyntax},
-	{Name: "integer overflow", Input: ":9223372036854775808\r\n", Err: strconv.ErrRange},
-	{Name: "invalid bulk length", Input: "$abc\r\n", Err: strconv.ErrSyntax},
-	{Name: "negative bulk length", Input: "$-2\r\n", Err: resp.ErrInvalidBulkLength},
-	{Name: "bulk length too large", Input: "$67108865\r\n", Err: resp.ErrInvalidBulkLength},
-	{Name: "truncated bulk data", Input: "$5\r\nhel", Err: io.ErrUnexpectedEOF},
-	{Name: "missing bulk terminator", Input: "$3\r\nabc", Err: io.ErrUnexpectedEOF},
-	{Name: "truncated bulk terminator", Input: "$3\r\nabc\r", Err: io.ErrUnexpectedEOF},
-	{Name: "invalid bulk terminator", Input: "$3\r\nabcXX", Err: resp.ErrNoCRLF},
-	{Name: "invalid array length", Input: "*abc\r\n", Err: strconv.ErrSyntax},
-	{Name: "negative array length", Input: "*-2\r\n", Err: resp.ErrInvalidArray},
-	{Name: "array length too large", Input: "*1000001\r\n", Err: resp.ErrInvalidArray},
-	{Name: "truncated array", Input: "*1\r\n", Err: io.ErrUnexpectedEOF},
-	{Name: "truncated nested array", Input: "*1\r\n*1\r\n", Err: io.ErrUnexpectedEOF},
-}
-
 func TestDecoder(t *testing.T) {
-
-	t.Run("valid_inputs", func(t *testing.T) {
-		for _, expected := range validTestSuite {
-			t.Run(expected.Name, func(t *testing.T) {
-				reader := strings.NewReader(expected.Input)
-				decoder := resp.NewDecoder(reader)
-				value, err := decoder.Decode()
-				require.NoError(t, err)
-				assert.Equal(t, expected.Value, value)
-			})
+	t.Run("SimpleString", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
 		}
+		t.Run("valid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "simple string", input: "+OK\r\n", expected: resp.Value{Type: resp.SimpleString, Data: []byte("OK")}},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					value, err := decoder.Decode()
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, value)
+				})
+			}
+		})
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "missing carriage return", input: "+OK\n", err: resp.ErrNoCRLF},
+				{tcName: "truncated string", input: "+OK", err: io.ErrUnexpectedEOF},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
 	})
-	t.Run("invalid_inputs", func(t *testing.T) {
-		for _, tc := range invalidTestSuite {
-			t.Run(tc.Name, func(t *testing.T) {
-				decoder := resp.NewDecoder(strings.NewReader(tc.Input))
-				_, err := decoder.Decode()
-				require.ErrorIs(t, err, tc.Err)
-			})
+	t.Run("Error", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
 		}
+		t.Run("valid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "error", input: "-ERR failed\r\n", expected: resp.Value{Type: resp.Error, Data: []byte("ERR failed")}},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					value, err := decoder.Decode()
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, value)
+				})
+			}
+		})
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "truncated error", input: "-ERR", err: io.ErrUnexpectedEOF},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
 	})
-
+	t.Run("Integer", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
+		}
+		t.Run("valid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "positive integer", input: ":42\r\n", expected: resp.Value{Type: resp.Integer, Integer: 42}},
+				{tcName: "negative integer", input: ":-7\r\n", expected: resp.Value{Type: resp.Integer, Integer: -7}},
+				{tcName: "large integer", input: ":10000000\r\n", expected: resp.Value{Type: resp.Integer, Integer: 10000000}},
+				{tcName: "larger integer", input: ":9999999999\r\n", expected: resp.Value{Type: resp.Integer, Integer: 9999999999}},
+				{tcName: "large negative integer", input: ":-9999999999\r\n", expected: resp.Value{Type: resp.Integer, Integer: -9999999999}},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					value, err := decoder.Decode()
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, value)
+				})
+			}
+		})
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "truncated integer", input: ":42\r", err: io.ErrUnexpectedEOF},
+				{tcName: "invalid integer", input: ":abc\r\n", err: strconv.ErrSyntax},
+				{tcName: "empty integer", input: ":\r\n", err: strconv.ErrSyntax},
+				{tcName: "integer overflow", input: ":9223372036854775808\r\n", err: strconv.ErrRange},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
+	})
+	t.Run("BulkString", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
+		}
+		t.Run("valid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "bulk string", input: "$5\r\nhello\r\n", expected: resp.Value{Type: resp.BulkString, Data: []byte("hello")}},
+				{tcName: "empty bulk string", input: "$0\r\n\r\n", expected: resp.Value{Type: resp.BulkString, Data: []byte{}}},
+				{tcName: "null bulk string", input: "$-1\r\n", expected: resp.Value{Type: resp.BulkString, Null: true}},
+				{tcName: "bulk string with CRLF and null byte", input: "$4\r\na\r\n\x00\r\n", expected: resp.Value{Type: resp.BulkString, Data: []byte("a\r\n\x00")}},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					value, err := decoder.Decode()
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, value)
+				})
+			}
+		})
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "invalid bulk length", input: "$abc\r\n", err: strconv.ErrSyntax},
+				{tcName: "negative bulk length", input: "$-2\r\n", err: resp.ErrInvalidBulkLength},
+				{tcName: "bulk length too large", input: "$67108865\r\n", err: resp.ErrInvalidBulkLength},
+				{tcName: "truncated bulk data", input: "$5\r\nhel", err: io.ErrUnexpectedEOF},
+				{tcName: "missing bulk terminator", input: "$3\r\nabc", err: io.ErrUnexpectedEOF},
+				{tcName: "truncated bulk terminator", input: "$3\r\nabc\r", err: io.ErrUnexpectedEOF},
+				{tcName: "invalid bulk terminator", input: "$3\r\nabcXX", err: resp.ErrNoCRLF},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
+	})
+	t.Run("Array", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
+		}
+		t.Run("valid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "empty array", input: "*0\r\n", expected: resp.Value{Type: resp.Array, Array: []resp.Value{}}},
+				{tcName: "null array", input: "*-1\r\n", expected: resp.Value{Type: resp.Array, Null: true}},
+				{tcName: "array with command", input: "*2\r\n$3\r\nGET\r\n$4\r\nname\r\n", expected: resp.Value{Type: resp.Array, Array: []resp.Value{
+					{Type: resp.BulkString, Data: []byte("GET")},
+					{Type: resp.BulkString, Data: []byte("name")},
+				}}},
+				{tcName: "nested array", input: "*2\r\n:42\r\n*1\r\n+OK\r\n", expected: resp.Value{Type: resp.Array, Array: []resp.Value{
+					{Type: resp.Integer, Integer: 42},
+					{Type: resp.Array, Array: []resp.Value{{Type: resp.SimpleString, Data: []byte("OK")}}},
+				}}},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					value, err := decoder.Decode()
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, value)
+				})
+			}
+		})
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "invalid array length", input: "*abc\r\n", err: strconv.ErrSyntax},
+				{tcName: "negative array length", input: "*-2\r\n", err: resp.ErrInvalidArray},
+				{tcName: "array length too large", input: "*1000001\r\n", err: resp.ErrInvalidArray},
+				{tcName: "truncated array", input: "*1\r\n", err: io.ErrUnexpectedEOF},
+				{tcName: "truncated nested array", input: "*1\r\n*1\r\n", err: io.ErrUnexpectedEOF},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
+	})
+	t.Run("Unknown", func(t *testing.T) {
+		type testCase struct {
+			tcName   string
+			input    string
+			expected resp.Value
+			err      error
+		}
+		t.Run("invalid_inputs", func(t *testing.T) {
+			suite := []testCase{
+				{tcName: "unknown prefix", input: "?value\r\n", err: resp.ErrUnknownRespType},
+			}
+			for _, tc := range suite {
+				t.Run(tc.tcName, func(t *testing.T) {
+					decoder := resp.NewDecoder(strings.NewReader(tc.input))
+					_, err := decoder.Decode()
+					require.ErrorIs(t, err, tc.err)
+				})
+			}
+		})
+	})
 }
 
 func TestDecoderArrayDepth(t *testing.T) {
-	t.Run("accepts 128 nested arrays", func(t *testing.T) {
-		input := strings.Repeat("*1\r\n", 128) + ":42\r\n"
-		decoder := resp.NewDecoder(strings.NewReader(input))
-		value, err := decoder.Decode()
-		require.NoError(t, err)
+	type testCase struct {
+		tcName string
+		depth  int
+		err    error
+	}
+	suite := []testCase{
+		{tcName: "accepts 128 nested arrays", depth: 128},
+		{tcName: "rejects 129 nested arrays", depth: 129, err: resp.ErrArrayTooDeep},
+	}
+	for _, tc := range suite {
+		t.Run(tc.tcName, func(t *testing.T) {
+			input := strings.Repeat("*1\r\n", tc.depth) + ":42\r\n"
+			value, err := resp.NewDecoder(strings.NewReader(input)).Decode()
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			for i := 0; i < tc.depth; i++ {
+				require.Equal(t, resp.Array, value.Type)
+				require.Len(t, value.Array, 1)
+				value = value.Array[0]
+			}
+			assert.Equal(t, resp.Value{Type: resp.Integer, Integer: 42}, value)
+		})
+	}
+}
 
-		for i := 0; i < 128; i++ {
-			require.Equal(t, resp.Array, value.Type)
-			require.Len(t, value.Array, 1)
-			value = value.Array[0]
-		}
-		assert.Equal(t, resp.Value{Type: resp.Integer, Integer: 42}, value)
-	})
-
-	t.Run("rejects 129 nested arrays", func(t *testing.T) {
-		input := strings.Repeat("*1\r\n", 129) + ":42\r\n"
-		decoder := resp.NewDecoder(strings.NewReader(input))
-		_, err := decoder.Decode()
-		require.ErrorIs(t, err, resp.ErrArrayTooDeep)
-	})
+func TestDecoderHeaderSizeLimit(t *testing.T) {
+	const limit = 64 * 1024
+	type testCase struct {
+		tcName   string
+		input    string
+		expected resp.Value
+		err      error
+	}
+	data := strings.Repeat("a", limit)
+	suite := []testCase{
+		{tcName: "accepts header at limit", input: "+" + data + "\r\n", expected: resp.Value{Type: resp.SimpleString, Data: []byte(data)}},
+		{tcName: "rejects header above limit", input: "+" + strings.Repeat("a", limit+1) + "\r\n", err: resp.ErrHeaderLineIsTooBig},
+		{tcName: "rejects oversized unterminated header", input: "+" + strings.Repeat("a", limit+3), err: resp.ErrHeaderLineIsTooBig},
+	}
+	for _, tc := range suite {
+		t.Run(tc.tcName, func(t *testing.T) {
+			value, err := resp.NewDecoder(strings.NewReader(tc.input)).Decode()
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, value)
+		})
+	}
 }
