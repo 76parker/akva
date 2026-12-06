@@ -10,27 +10,27 @@ import (
 )
 
 type decoderTestCase struct {
-	Type   resp.Type
-	Reader *strings.Reader
-	Data   []byte
+	Type  resp.Type
+	Input string
+	Data  []byte
 }
 
 var testCases = []decoderTestCase{
-	decoderTestCase{Type: resp.SimpleString, Reader: strings.NewReader("+OK\r\n"), Data: []byte("OK")},
-	decoderTestCase{Type: resp.Error, Reader: strings.NewReader("-ERR failed\r\n"), Data: []byte("ERR failed")},
+	decoderTestCase{Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
+	decoderTestCase{Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
 }
 
 func TestDecoder(t *testing.T) {
 
 	t.Run("valid_input_readers", func(t *testing.T) {
 		for _, expected := range testCases {
-			decoder := resp.NewDecoder(expected.Reader)
+			reader := strings.NewReader(expected.Input)
+			decoder := resp.NewDecoder(reader)
 			value, err := decoder.Decode()
 			require.NoError(t, err)
-			assert.IsType(t, expected.Type, value.Type)
+			assert.Equal(t, expected.Type, value.Type)
 			assert.Equal(t, expected.Data, value.Data)
 		}
-
 	})
 
 }
