@@ -9,21 +9,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type decoderTestCase struct {
+type decoderTestSuite struct {
 	Type  resp.Type
 	Input string
 	Data  []byte
 }
 
-var testCases = []decoderTestCase{
-	decoderTestCase{Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
-	decoderTestCase{Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
+var testSuite = []decoderTestSuite{
+	decoderTestSuite{Type: resp.SimpleString, Input: "+OK\r\n", Data: []byte("OK")},
+	decoderTestSuite{Type: resp.Error, Input: "-ERR failed\r\n", Data: []byte("ERR failed")},
 }
 
 func TestDecoder(t *testing.T) {
 
 	t.Run("valid_input_readers", func(t *testing.T) {
-		for _, expected := range testCases {
+		for _, expected := range testSuite {
 			reader := strings.NewReader(expected.Input)
 			decoder := resp.NewDecoder(reader)
 			value, err := decoder.Decode()
