@@ -9,4 +9,5 @@ var (
 	ErrInvalidArray       = errors.New("invalid Array length")
 	ErrArrayTooDeep       = errors.New("array nesting is too deep")
 	ErrHeaderLineIsTooBig = errors.New("header line is too big")
+	ErrInvalidValueData   = errors.New("invalid returning value data")
 )
