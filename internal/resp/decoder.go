@@ -81,14 +81,21 @@ func (d *Decoder) decode(depth int) (Value, error) {
 			}
 			return Value{}, err
 		}
-		var ending [2]byte
-		if _, err := io.ReadFull(d.reader, ending[:]); err != nil {
+		cr, err := d.reader.ReadByte()
+		if err != nil {
 			if err == io.EOF || err == io.ErrUnexpectedEOF {
 				return Value{}, io.ErrUnexpectedEOF
 			}
 			return Value{}, err
 		}
-		if ending != [2]byte{'\r', '\n'} {
+		lf, err := d.reader.ReadByte()
+		if err != nil {
+			if err == io.EOF || err == io.ErrUnexpectedEOF {
+				return Value{}, io.ErrUnexpectedEOF
+			}
+			return Value{}, err
+		}
+		if !hasCRLF([]byte{cr, lf}) {
 			return Value{}, ErrNoCRLF
 		}
 		return Value{
@@ -150,11 +157,30 @@ func hasCRLF(data []byte) bool {
 }
 
 func (d *Decoder) readLine() ([]byte, error) {
-	var line []byte
-
+	part, err := d.reader.ReadSlice('\n')
+	if err == nil {
+		if len(part) < 2 || part[len(part)-2] != '\r' {
+			return nil, ErrNoCRLF
+		}
+		line := part[:len(part)-2]
+		if len(line) > maxHeaderSizeBytes {
+			return nil, ErrHeaderLineIsTooBig
+		}
+		return line, nil
+	}
+	if err != bufio.ErrBufferFull {
+		if err == io.EOF {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	if len(part) > maxHeaderSizeBytes+2 {
+		return nil, ErrHeaderLineIsTooBig
+	}
+	line := make([]byte, len(part))
+	copy(line, part)
 	for {
 		part, err := d.reader.ReadSlice('\n')
-
 		if len(line)+len(part) > maxHeaderSizeBytes+2 {
 			return nil, ErrHeaderLineIsTooBig
 		}
