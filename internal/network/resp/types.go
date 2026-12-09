@@ -67,11 +67,3 @@ const (
 	//	*-1\r\n
 	Array Type = '*'
 )
-
-type Value struct {
-	Type    Type
-	Data    []byte
-	Integer int64
-	Array   []Value
-	Null    bool
-}

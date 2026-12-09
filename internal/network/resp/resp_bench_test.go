@@ -1,7 +1,7 @@
 package resp_test
 
 import (
-	"akva/internal/resp"
+	"akva/internal/network/resp"
 	"strings"
 	"testing"
 )
@@ -14,9 +14,6 @@ func BenchmarkDecode(b *testing.B) {
 
 	benchSuite := []testCase{
 		{name: "SimpleString", input: "+OK\r\n"},
-		{name: "Integer", input: ":42\r\n"},
-		{name: "BulkString", input: "$5\r\nhello\r\n"},
-		{name: "Error", input: "-ERR unknown command\r\n"},
 	}
 
 	for _, tc := range benchSuite {
