@@ -9,7 +9,19 @@ import (
 
 type Args struct {
 	Command Command
-	Data    []byte
+
+	// Pure data without crlf and RESP-specified symbols
+	//
+	// Examples
+	//
+	// +OK\r\n -> OK (for SimpleString)
+	//
+	// :42\r\n -> 42 (for Integer)
+	//
+	// -ERR unknown command\r\n -> ERR unknown command (for Error)
+	//
+	// $5\r\nhello\r\n -> hello (for BulkString)
+	Data []byte
 }
 
 const (
@@ -58,7 +70,7 @@ func hasCRLFEnding(data []byte) bool {
 }
 
 func (d *Decoder) decodeSimpleString() (Args, error) {
-	rawBuf, err := d.reader.ReadSlice('\n')
+	rawData, err := d.reader.ReadSlice('\n')
 	if err != nil {
 		if errors.Is(err, io.EOF) {
 			return Args{}, io.ErrUnexpectedEOF
@@ -68,17 +80,18 @@ func (d *Decoder) decodeSimpleString() (Args, error) {
 		}
 		return Args{}, err
 	}
-	if !hasCRLFEnding(rawBuf) {
+	if !hasCRLFEnding(rawData) {
 		return Args{}, ErrNoCRLFEnding
 	}
-	simpleStringData := trimCRLF(rawBuf)
 
-	if len(simpleStringData) > maxSimpleStringSizeBytes {
+	data := trimCRLF(rawData)
+
+	if len(data) > maxSimpleStringSizeBytes {
 		return Args{}, ErrDataTooLarge
 	}
 
 	return Args{
 		Command: NoCommand,
-		Data:    bytes.Clone(simpleStringData),
+		Data:    bytes.Clone(data),
 	}, nil
 }

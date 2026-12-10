@@ -4,7 +4,7 @@ version: '3'
 tasks:
   test:
     desc: Run tests
-    cmd: go test {{.CLI_ARGS | default "./..."}}
+    cmd: go test -cover -covermode=atomic {{.CLI_ARGS | default "./..."}}
 
   lint:
     desc: Run golangci-lint
