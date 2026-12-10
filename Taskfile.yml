@@ -5,3 +5,7 @@ tasks:
   test:
     desc: Run tests
     cmd: go test {{.CLI_ARGS | default "./..."}}
+
+  lint:
+    desc: Run golangci-lint
+    cmd: golangci-lint run ./...

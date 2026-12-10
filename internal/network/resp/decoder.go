@@ -31,7 +31,7 @@ func NewDecoder(r io.Reader) *Decoder {
 	return &Decoder{reader: bufio.NewReader(r)}
 }
 
-// Decode reads and decodes the next RESP value from the input stream
+// Decode reads and decodes the next RESP value from the input stream.
 func (d *Decoder) Decode() (Args, error) {
 	return d.decode()
 }
@@ -50,7 +50,7 @@ func (d *Decoder) decode() (Args, error) {
 }
 
 func trimCRLF(data []byte) []byte {
-	return data[:len(data)-2]
+	return bytes.TrimSuffix(data, crlfBytes)
 }
 
 func hasCRLFEnding(data []byte) bool {
