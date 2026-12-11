@@ -62,6 +62,16 @@ func TestDecoder(t *testing.T) {
 				"*5\r\n$3\r\nGET\r\n$5\r\nkey:1\r\n$3\r\nSET\r\n$5\r\nkey:2\r\n$5\r\nhello\r\n",
 				expected("GET key:1 SET key:2 hello"),
 			),
+			newValidTestCase(
+				"empty_bulk_string_in_get_command",
+				"*2\r\n$3\r\nGET\r\n$0\r\n\r\n",
+				resp.Request{[]byte("GET"), []byte("")},
+			),
+			newValidTestCase(
+				"empty_bulk_string_in_set_command",
+				"*3\r\n$3\r\nSET\r\n$0\r\n\r\n$0\r\n\r\n",
+				resp.Request{[]byte("SET"), []byte(""), []byte("")},
+			),
 		}
 		for _, tc := range testSuite {
 			t.Run(tc.name, func(t *testing.T) {

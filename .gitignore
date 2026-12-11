@@ -1,3 +1,4 @@
 .profiles/
 .zed/
 bench/*
+.artifacts/*

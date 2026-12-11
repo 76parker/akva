@@ -79,7 +79,7 @@ func parseLengthFromBytes(data []byte) (int, error) {
 		}
 		length = length*10 + int(c-'0')
 	}
-	if length <= 0 {
+	if length < 0 {
 		return 0, ErrInvalidLength
 	}
 	return length, nil
