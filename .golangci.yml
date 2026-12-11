@@ -2,10 +2,10 @@ version: "2"
 
 linters:
   exclusions:
-      rules:
-        - path: '_test\.go$'
-          linters:
-            - funlen
+    rules:
+      - path: '_test\.go$'
+        linters:
+          - funlen
   enable:
     - gosec
     - govet
@@ -24,6 +24,7 @@ linters:
     - revive
     - asciicheck
     - staticcheck
+    - unused
 
   settings:
     funlen:
@@ -43,6 +44,6 @@ linters:
         - unusedmethod # Detects unused interface methods
 
     revive:
-          rules:
-            - name: exported
-              disabled: true
+      rules:
+        - name: exported
+          disabled: true

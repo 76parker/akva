@@ -1,6 +1,5 @@
 version: '3'
 
-
 tasks:
   test:
     desc: Run tests
@@ -9,3 +8,24 @@ tasks:
   lint:
     desc: Run golangci-lint
     cmd: golangci-lint run ./...
+
+  bench-mem:
+    desc: Run benchmarks
+    requires:
+      vars:
+        - name: BENCHMARK
+          enum:
+            - BenchmarkDecode # ./internal/network/resp/resp_bench_test.go
+    cmds:
+      - >
+        go test ./internal/network/resp
+        -bench='^{{.BENCHMARK}}$'
+        -benchmem
+        -memprofile=bench/mem.prof
+        -memprofilerate=1
+        -run='^$'
+      - go tool pprof -http=:8080 bench/mem.prof
+
+  clear:
+    desc: Clean generated files and code
+    cmd: rm -rf bench/*

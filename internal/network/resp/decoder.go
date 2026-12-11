@@ -7,32 +7,15 @@ import (
 	"io"
 )
 
-type Args struct {
-	Command Command
-
-	// Pure data without crlf and RESP-specified symbols
-	//
-	// Examples
-	//
-	// +OK\r\n -> OK (for SimpleString)
-	//
-	// :42\r\n -> 42 (for Integer)
-	//
-	// -ERR unknown command\r\n -> ERR unknown command (for Error)
-	//
-	// $5\r\nhello\r\n -> hello (for BulkString)
-	Data []byte
-}
-
-const (
-	maxSimpleStringSizeBytes = 1024
-	maxHeaderSizeBytes       = 64 * 1024
-	maxBulkSizeBytes         = 64 * 1024 * 1024
-	maxArrayDepth            = 128
-)
+type Request [][]byte
 
 var (
 	crlfBytes = []byte{'\r', '\n'}
+)
+
+const (
+	maxArrayElements  = 1024 * 1024
+	maxBulkStringSize = 536_870_912 // 512 MB
 )
 
 type Decoder struct {
@@ -43,55 +26,105 @@ func NewDecoder(r io.Reader) *Decoder {
 	return &Decoder{reader: bufio.NewReader(r)}
 }
 
-// Decode reads and decodes the next RESP value from the input stream.
-func (d *Decoder) Decode() (Args, error) {
-	return d.decode()
-}
-
-func (d *Decoder) decode() (Args, error) {
-	prefix, err := d.reader.ReadByte()
+// Decode reads and decodes the RESP values from the input stream.
+func (d *Decoder) Decode() (Request, error) {
+	header, err := d.reader.ReadByte()
 	if err != nil {
-		return Args{}, err
+		return nil, err
 	}
-	switch Type(prefix) {
-	case SimpleString, Integer:
-		return d.decodeSimpleString()
-	default:
-		return Args{}, ErrUnknownRespType
+	isArray := header == ArrayHeader
+	if !isArray {
+		return nil, ErrInputIsNotArray
 	}
-}
-
-func trimCRLF(data []byte) []byte {
-	return bytes.TrimSuffix(data, crlfBytes)
-}
-
-func hasCRLFEnding(data []byte) bool {
-	return bytes.HasSuffix(data, crlfBytes)
-}
-
-func (d *Decoder) decodeSimpleString() (Args, error) {
-	rawData, err := d.reader.ReadSlice('\n')
+	arrayLengthBytes, err := d.readLengthBytes()
 	if err != nil {
-		if errors.Is(err, io.EOF) {
-			return Args{}, io.ErrUnexpectedEOF
+		return nil, err
+	}
+	arrayLength, err := parseLengthFromBytes(arrayLengthBytes)
+	isNullArray := arrayLength == -1
+	if isNullArray {
+		return nil, nil
+	}
+	if arrayLength > maxArrayElements || arrayLength <= 0 {
+		return nil, ErrInvalidLength
+	}
+	elements := make([][]byte, arrayLength)
+	for i := range arrayLength {
+		bulkString, err := d.readNextBulkString()
+		if err != nil {
+			return nil, err
+		}
+		elements[i] = bytes.TrimSuffix(bulkString, crlfBytes)
+	}
+	return elements, nil
+}
+
+func parseLengthFromBytes(data []byte) (int, error) {
+	if len(data) == 0 {
+		return 0, ErrInvalidLength
+	}
+	if len(data) == 2 && data[0] == '-' && data[1] == '1' {
+		return -1, nil
+	}
+	if len(data) > 10 {
+		return 0, ErrInvalidLength
+	}
+	var length int
+	for _, c := range data {
+		if c < '0' || c > '9' {
+			return 0, ErrInvalidLength
+		}
+		length = length*10 + int(c-'0')
+	}
+	return length, nil
+}
+
+func (d *Decoder) readLengthBytes() ([]byte, error) {
+	h, err := d.reader.ReadSlice('\n')
+	if err != nil {
+		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
+			return nil, io.ErrUnexpectedEOF
 		}
 		if errors.Is(err, bufio.ErrBufferFull) {
-			return Args{}, ErrDataTooLarge
+			return nil, ErrInvalidLength
 		}
-		return Args{}, err
+		return nil, err
 	}
-	if !hasCRLFEnding(rawData) {
-		return Args{}, ErrNoCRLFEnding
+	if !bytes.HasSuffix(h, crlfBytes) {
+		return nil, ErrNoCRLF
 	}
+	return bytes.TrimSuffix(h, crlfBytes), nil
+}
 
-	data := trimCRLF(rawData)
-
-	if len(data) > maxSimpleStringSizeBytes {
-		return Args{}, ErrDataTooLarge
+func (d *Decoder) readNextBulkString() ([]byte, error) {
+	header, err := d.reader.ReadByte()
+	if err != nil {
+		return nil, err
 	}
-
-	return Args{
-		Command: NoCommand,
-		Data:    bytes.Clone(data),
-	}, nil
+	isBulkString := header == BulkStringHeader
+	if !isBulkString {
+		return nil, ErrArrayElementIsNotBulkString
+	}
+	lengthBytes, err := d.readLengthBytes()
+	if err != nil {
+		return nil, err
+	}
+	bulkStringLength, err := parseLengthFromBytes(lengthBytes)
+	if err != nil || bulkStringLength <= 0 {
+		return nil, ErrInvalidBulkStringLength
+	}
+	if bulkStringLength > maxBulkStringSize {
+		return nil, ErrBulkStringLengthIsTooLarge
+	}
+	bulkString := make([]byte, bulkStringLength+2)
+	if _, err := io.ReadFull(d.reader, bulkString); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	if !bytes.HasSuffix(bulkString, crlfBytes) {
+		return nil, ErrNoCRLF
+	}
+	return bulkString, nil
 }
