@@ -1,9 +1,20 @@
-version: '3'
+version: "3"
+
+vars:
+  ARTIFACTS_DIR: .artifacts
 
 tasks:
   test:
     desc: Run tests
-    cmd: go test -cover -covermode=atomic {{.CLI_ARGS | default "./..."}}
+    requires:
+      vars:
+        - name: TEST
+          enum:
+            - TestDecode # ./internal/network/resp/decoder_test.go
+
+    cmds:
+      - go test -run {{.TEST }} ./... -v -cover -covermode=atomic -coverprofile={{.ARTIFACTS_DIR}}/coverage.out
+      - go tool cover -html={{.ARTIFACTS_DIR}}/coverage.out
 
   lint:
     desc: Run golangci-lint
@@ -24,8 +35,8 @@ tasks:
         -memprofile=bench/mem.prof
         -memprofilerate=1
         -run='^$'
-      - go tool pprof -http=:8080 bench/mem.prof
+      - go tool pprof -http=:8080 {{.ARTIFACTS_DIR}}/mem.prof
 
   clear:
     desc: Clean generated files and code
-    cmd: rm -rf bench/*
+    cmd: rm -rf {{.ARTIFACTS_DIR}}/*

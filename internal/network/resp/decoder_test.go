@@ -2,6 +2,7 @@ package resp_test
 
 import (
 	"akva/internal/network/resp"
+	"io"
 	"strings"
 	"testing"
 
@@ -46,6 +47,7 @@ func TestDecoder(t *testing.T) {
 	t.Parallel()
 	t.Run("ValidInputs", func(t *testing.T) {
 		testSuite := []validTestCase{
+			newValidTestCase("null_array", "*-1\r\n", nil),
 			newValidTestCase(
 				"simple_set_command",
 				"*3\r\n$3\r\nSET\r\n$6\r\nuser:1\r\n$4\r\nIvan\r\n",
@@ -73,20 +75,70 @@ func TestDecoder(t *testing.T) {
 	t.Run("InvalidInputs", func(t *testing.T) {
 		testSuite := []invalidTestCase{
 			newInvalidTestCase(
-				"invalid_array_header_type",
+				"invalid_array_header",
 				"&3\r\n$3\r\nGET\r\n$3\r\nkey\r\n",
-				resp.ErrArrayElementIsNotBulkString),
+				resp.ErrInputIsNotArray),
 			newInvalidTestCase(
 				"array_with_zero_length",
 				"*0\r\n$3\r\nGET\n\n$3\r\nkey\r\n",
 				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"array_is_too_large",
+				"*99999999\r\n$3\r\nGET\r\n$3\r\nkey\r\n",
+				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"bulk_string_in_array_is_too_large",
+				"*2\r\n$3\r\nGET\r\n$9999999999\r\nkey\r\n",
+				resp.ErrBulkStringLengthIsTooLarge,
+			),
+			newInvalidTestCase(
+				"invalid_bulk_string_header",
+				"*2\r\n$3\r\nGET\r\n&3\r\nkey\r\n",
+				resp.ErrInvalidBulkStringHeader,
+			),
+			newInvalidTestCase(
+				"invalid_length_string",
+				"*2f9\r\n$3\r\nGET\r\n&3\r\nkey\r\n",
+				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"empty_length_string",
+				"*2\r\n$\r\nGET\r\n&3\r\nkey\r\n",
+				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"many_numbers_in_length",
+				"*2\r\n$100000000000\r\nGET\r\n$3\r\nkey\r\n",
+				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"empty_input",
+				"",
+				io.EOF,
+			),
+			newInvalidTestCase(
+				"no_crlf",
+				"*2\r\n$3GET\r\n&3\r\nkey\r\n",
+				resp.ErrInvalidLength,
+			),
+			newInvalidTestCase(
+				"partial_body",
+				"*1\r\n$3\r\nGE\r\n",
+				io.ErrUnexpectedEOF,
+			),
+			newInvalidTestCase(
+				"body_length_not_match_with_length_header",
+				"*1\r\n$2\r\nGET\r\n",
+				resp.ErrNoCRLF,
 			),
 		}
 		for _, tc := range testSuite {
 			t.Run(tc.name, func(t *testing.T) {
 				decoder := newDecoder(tc.input)
 				_, err := decoder.Decode()
-				assert.Error(t, err)
+				assert.ErrorIs(t, err, tc.expectedErr)
 			})
 		}
 	})

@@ -41,6 +41,9 @@ func (d *Decoder) Decode() (Request, error) {
 		return nil, err
 	}
 	arrayLength, err := parseLengthFromBytes(arrayLengthBytes)
+	if err != nil {
+		return nil, err
+	}
 	isNullArray := arrayLength == -1
 	if isNullArray {
 		return nil, nil
@@ -76,6 +79,9 @@ func parseLengthFromBytes(data []byte) (int, error) {
 		}
 		length = length*10 + int(c-'0')
 	}
+	if length <= 0 {
+		return 0, ErrInvalidLength
+	}
 	return length, nil
 }
 
@@ -103,15 +109,15 @@ func (d *Decoder) readNextBulkString() ([]byte, error) {
 	}
 	isBulkString := header == BulkStringHeader
 	if !isBulkString {
-		return nil, ErrArrayElementIsNotBulkString
+		return nil, ErrInvalidBulkStringHeader
 	}
 	lengthBytes, err := d.readLengthBytes()
 	if err != nil {
 		return nil, err
 	}
 	bulkStringLength, err := parseLengthFromBytes(lengthBytes)
-	if err != nil || bulkStringLength <= 0 {
-		return nil, ErrInvalidBulkStringLength
+	if err != nil {
+		return nil, err
 	}
 	if bulkStringLength > maxBulkStringSize {
 		return nil, ErrBulkStringLengthIsTooLarge
