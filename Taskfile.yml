@@ -5,16 +5,21 @@ vars:
 
 tasks:
   test:
-    desc: Run tests
+    desc: Run individual tests
     requires:
       vars:
         - name: TEST
           enum:
             - TestDecode # ./internal/network/resp/decoder_test.go
-
+            - TestEncoder # ./internal/network/resp/encoder_test.go
     cmds:
-      - go test -run {{.TEST }} ./... -v -cover -covermode=atomic -coverprofile={{.ARTIFACTS_DIR}}/coverage.out
+      - go test -run {{.TEST }} ./... -cover -covermode=set -coverprofile={{.ARTIFACTS_DIR}}/coverage.out
       - go tool cover -html={{.ARTIFACTS_DIR}}/coverage.out
+  test-all:
+    desc: Run all test for project
+    cmds:
+      - go test -v ./... -race -coverprofile={{.ARTIFACTS_DIR}}/coverage_all.out
+      - go tool cover -html={{.ARTIFACTS_DIR}}/coverage_all.out
 
   lint:
     desc: Run golangci-lint

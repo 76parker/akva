@@ -10,41 +10,42 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type validTestCase struct {
-	name     string
-	input    string
-	expected resp.Request
-}
-
-var newValidTestCase = func(name, input string, expected [][]byte) validTestCase {
-	return validTestCase{name: name, input: input, expected: expected}
-}
-
-type invalidTestCase struct {
-	name        string
-	input       string
-	expectedErr error
-}
-
-var newInvalidTestCase = func(name, input string, expectedErr error) invalidTestCase {
-	return invalidTestCase{name: name, input: input, expectedErr: expectedErr}
-}
-
-var newDecoder = func(input string) *resp.Decoder {
-	stringReader := strings.NewReader(input)
-	return resp.NewDecoder(stringReader)
-}
-
-var expected = func(command string) [][]byte {
-	var exp [][]byte
-	for cmd := range strings.FieldsSeq(command) {
-		exp = append(exp, []byte(cmd))
-	}
-	return exp
-}
-
 func TestDecoder(t *testing.T) {
+
 	t.Parallel()
+
+	var newDecoder = func(input string) *resp.Decoder {
+		stringReader := strings.NewReader(input)
+		return resp.NewDecoder(stringReader)
+	}
+
+	type validTestCase struct {
+		name     string
+		input    string
+		expected resp.Request
+	}
+
+	var newValidTestCase = func(name, input string, expected [][]byte) validTestCase {
+		return validTestCase{name: name, input: input, expected: expected}
+	}
+
+	type invalidTestCase struct {
+		name        string
+		input       string
+		expectedErr error
+	}
+
+	var newInvalidTestCase = func(name, input string, expectedErr error) invalidTestCase {
+		return invalidTestCase{name: name, input: input, expectedErr: expectedErr}
+	}
+
+	var expected = func(command string) [][]byte {
+		var exp [][]byte
+		for cmd := range strings.FieldsSeq(command) {
+			exp = append(exp, []byte(cmd))
+		}
+		return exp
+	}
 	t.Run("ValidInputs", func(t *testing.T) {
 		testSuite := []validTestCase{
 			newValidTestCase("null_array", "*-1\r\n", nil),
