@@ -2,24 +2,26 @@ package server
 
 import (
 	"akva/internal/network/resp"
-	"akva/internal/network/storage"
+	"akva/internal/storage"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net"
 )
 
-type StorageOwner interface {
+type StorageHandler interface {
 	StartHandleCommands(ctx context.Context, commands <-chan storage.Command)
 }
 
 type Server struct {
-	storage   StorageOwner
+	storage   StorageHandler
 	commandCh chan storage.Command
 }
 
-func New(owner StorageOwner) (*Server, error) {
+func New(handler StorageHandler) (*Server, error) {
 	return &Server{
-		storage:   owner,
+		storage:   handler,
 		commandCh: make(chan storage.Command),
 	}, nil
 }
@@ -49,9 +51,12 @@ func (s *Server) StartListening(ctx context.Context, address string) error {
 			}
 			return err
 		}
-		err = s.serveTcpConnection(ctx, conn)
-
-		fmt.Printf("serveTcpConnection error: %s", err.Error())
+		go func() {
+			err = s.serveTcpConnection(ctx, conn)
+			if !errors.Is(err, io.EOF) {
+				fmt.Printf("serveTcpConnection error: %s", err.Error())
+			}
+		}()
 	}
 }
 

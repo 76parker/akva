@@ -1,7 +1,7 @@
 package server
 
 import (
-	"akva/internal/network/storage"
+	"akva/internal/storage"
 	"io"
 	"net"
 	"testing"
@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestCommands(t *testing.T) {
+func TestHandleCommands(t *testing.T) {
 	type testCase struct {
 		name     string
 		input    string

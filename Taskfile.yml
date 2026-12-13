@@ -4,6 +4,13 @@ vars:
   ARTIFACTS_DIR: .artifacts
 
 tasks:
+  start:
+    desc: Start the Akva server
+    env:
+      AKVA_ADDRESS: '{{.AKVA_ADDRESS | default "127.0.0.1:6380"}}'
+      AKVA_PROFILING_PORT: '{{.AKVA_PROFILING_PORT | default "6060"}}'
+    cmd: go run ./cmd
+
   test:
     desc: Run individual tests
     requires:
