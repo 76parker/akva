@@ -14,6 +14,8 @@ var (
 
 type Encoder struct {
 	responseWriter io.Writer
+	bufs           net.Buffers
+	bulkParts      [3][]byte
 	headerBuf      [32]byte
 }
 
@@ -28,13 +30,12 @@ func (e *Encoder) WriteBulkString(bulkString []byte) error {
 	header = strconv.AppendInt(header, int64(len(bulkString)), 10)
 	header = append(header, crlfBytes...)
 
-	bufs := net.Buffers{
-		header,
-		bulkString,
-		crlfBytes,
-	}
+	// WriteTo advances the slice as it consumes the parts.
+	e.bulkParts = [3][]byte{header, bulkString, crlfBytes}
+	e.bufs = e.bulkParts[:]
 
-	_, err := bufs.WriteTo(e.responseWriter)
+	_, err := e.bufs.WriteTo(e.responseWriter)
+	clear(e.bulkParts[:])
 	return err
 }
 
