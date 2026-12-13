@@ -11,5 +11,4 @@ var (
 	ErrNoCRLF                   = errors.New("no CRLF symbols")
 	ErrInvalidBulkStringHeader  = errors.New("element of input array must be a bulk string")
 	ErrDataTooLarge             = errors.New("data is too large")
-	ErrUnknownCommand           = errors.New("unknown command")
 )

@@ -23,10 +23,10 @@ func TestDecoder(t *testing.T) {
 	type validTestCase struct {
 		name     string
 		input    string
-		expected resp.Command
+		expected resp.Args
 	}
 
-	var newValidTestCase = func(name, input string, expected resp.Command) validTestCase {
+	var newValidTestCase = func(name, input string, expected resp.Args) validTestCase {
 		return validTestCase{name: name, input: input, expected: expected}
 	}
 
@@ -40,34 +40,44 @@ func TestDecoder(t *testing.T) {
 		return invalidTestCase{name: name, input: input, expectedErr: expectedErr}
 	}
 
-	var expected = func(commandType resp.CommandType, args ...string) resp.Command {
-		command := resp.Command{CommandType: commandType, Args: make([][]byte, len(args))}
+	var expected = func(args ...string) resp.Args {
+		command := make(resp.Args, len(args))
 		for i, arg := range args {
-			command.Args[i] = []byte(arg)
+			command[i] = []byte(arg)
 		}
 		return command
 	}
 	t.Run("ValidInputs", func(t *testing.T) {
 		testSuite := []validTestCase{
-			newValidTestCase("null_array", "*-1\r\n", resp.Command{}),
+			newValidTestCase("null_array", "*-1\r\n", nil),
 			newValidTestCase(
 				"simple_set_command",
 				"*3\r\n$3\r\nSET\r\n$6\r\nuser:1\r\n$4\r\nIvan\r\n",
-				expected(resp.SET, "user:1", "Ivan")),
+				expected("SET", "user:1", "Ivan")),
 			newValidTestCase(
 				"simple_get_command",
 				"*2\r\n$3\r\nGET\r\n$10\r\nusername:1\r\n",
-				expected(resp.GET, "username:1"),
+				expected("GET", "username:1"),
 			),
 			newValidTestCase(
 				"empty_bulk_string_in_get_command",
 				"*2\r\n$3\r\nGET\r\n$0\r\n\r\n",
-				expected(resp.GET, ""),
+				expected("GET", ""),
 			),
 			newValidTestCase(
 				"empty_bulk_string_in_set_command",
 				"*3\r\n$3\r\nSET\r\n$0\r\n\r\n$0\r\n\r\n",
-				expected(resp.SET, "", ""),
+				expected("SET", "", ""),
+			),
+			newValidTestCase(
+				"unknown_operation_and_arguments",
+				"*2\r\n$7\r\nUNKNOWN\r\n$3\r\nkey\r\n",
+				expected("UNKNOWN", "key"),
+			),
+			newValidTestCase(
+				"bulk_string_ending_in_crlf",
+				"*2\r\n$3\r\nSET\r\n$3\r\na\r\n\r\n",
+				expected("SET", "a\r\n"),
 			),
 		}
 		for _, tc := range testSuite {

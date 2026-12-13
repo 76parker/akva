@@ -7,10 +7,8 @@ import (
 	"io"
 )
 
-type Command struct {
-	CommandType CommandType
-	Args        [][]byte
-}
+// Args contains the elements of a RESP command, including its name at index 0.
+type Args [][]byte
 
 var (
 	crlfBytes = []byte{'\r', '\n'}
@@ -30,42 +28,31 @@ func NewDecoder(r io.Reader) *Decoder {
 }
 
 // Decode reads and decodes the RESP values from the input stream.
-func (d *Decoder) Decode() (Command, error) {
+func (d *Decoder) Decode() (Args, error) {
 	header, err := d.reader.ReadByte()
 	if err != nil {
-		return Command{}, err
+		return nil, err
 	}
 	arrayLen, err := d.parseArraySize(header)
 	if err != nil {
-		return Command{}, err
+		return nil, err
 	}
 	isNullArray := arrayLen == -1
 	if isNullArray {
-		return Command{}, nil
+		return nil, nil
 	}
 	if arrayLen > maxArrayElements || arrayLen <= 0 {
-		return Command{}, ErrInvalidLength
+		return nil, ErrInvalidLength
 	}
-	bulkString, err := d.readNextBulkString()
-	if err != nil {
-		return Command{}, err
-	}
-	commandType, err := dispatchCommandType(bytes.TrimSuffix(bulkString, crlfBytes))
-	if err != nil {
-		return Command{}, err
-	}
-	args := make([][]byte, arrayLen-1)
+	args := make(Args, arrayLen)
 	for i := range args {
 		bulkString, err := d.readNextBulkString()
 		if err != nil {
-			return Command{}, err
+			return nil, err
 		}
-		args[i] = bytes.TrimSuffix(bulkString, crlfBytes)
+		args[i] = bulkString
 	}
-	return Command{
-		CommandType: commandType,
-		Args:        args,
-	}, nil
+	return args, nil
 }
 
 func parseSizeFromBytes(data []byte) (int, error) {
@@ -156,21 +143,4 @@ func (d *Decoder) parseArraySize(header HeaderType) (int, error) {
 		return 0, err
 	}
 	return size, nil
-}
-
-func dispatchCommandType(bulkString []byte) (CommandType, error) {
-	switch CommandType(string(bulkString)) {
-	case GET:
-		return GET, nil
-	case SET:
-		return SET, nil
-	case PING:
-		return PING, nil
-	case DEL:
-		return DEL, nil
-	case EXISTS:
-		return EXISTS, nil
-	default:
-		return "", ErrUnknownCommand
-	}
 }

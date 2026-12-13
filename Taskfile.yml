@@ -12,14 +12,16 @@ tasks:
           enum:
             - TestDecode # ./internal/network/resp/decoder_test.go
             - TestEncoder # ./internal/network/resp/encoder_test.go
+            - TestCommands # ./internal/network/server/server_test.go
     cmds:
       - go test -run {{.TEST }} ./... -cover -covermode=set -coverprofile={{.ARTIFACTS_DIR}}/coverage.out
       - go tool cover -html={{.ARTIFACTS_DIR}}/coverage.out
   test-all:
     desc: Run all test for project
     cmds:
-      - go test -v ./... -race -coverprofile={{.ARTIFACTS_DIR}}/coverage_all.out
+      - go test ./... -race -coverprofile={{.ARTIFACTS_DIR}}/coverage_all.out
       - go tool cover -html={{.ARTIFACTS_DIR}}/coverage_all.out
+      - go tool cover -func={{.ARTIFACTS_DIR}}/coverage_all.out | tail -n 1
 
   lint:
     desc: Run golangci-lint

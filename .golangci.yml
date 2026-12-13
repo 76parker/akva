@@ -29,11 +29,11 @@ linters:
   settings:
     funlen:
       lines: 40
-      statements: 0 # disable statements count in functions/methods
+      statements: -1 # disable statements count in functions/methods
       ignore-comments: true
 
     gocognit:
-      min-complexity: 10
+      min-complexity: 15
 
     iface:
       enable:

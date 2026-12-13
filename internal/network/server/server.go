@@ -2,81 +2,150 @@ package server
 
 import (
 	"akva/internal/network/resp"
+	"akva/internal/network/storage"
+	"context"
+	"fmt"
 	"net"
 )
 
-type Storage interface {
-	Set(key, value []byte) error
-	Get(key []byte) (value []byte, found bool)
-	Delete(keys ...[]byte) (deletedKeys int)
-	Exists(keys ...[]byte) (existingKeys int)
+type StorageOwner interface {
+	StartHandleCommands(ctx context.Context, commands <-chan storage.Command)
 }
 
 type Server struct {
-	storage  Storage
-	listener net.Listener
+	storage   StorageOwner
+	commandCh chan storage.Command
 }
 
-func New(address string, storage Storage) (*Server, error) {
+func New(owner StorageOwner) (*Server, error) {
+	return &Server{
+		storage:   owner,
+		commandCh: make(chan storage.Command),
+	}, nil
+}
 
+func (s *Server) StartListening(ctx context.Context, address string) error {
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
-		return nil, err
+		return err
 	}
+	closeListener := func() {
+		_ = listener.Close()
+	}
+	defer closeListener()
 
-	return &Server{
-		listener: listener,
-		storage:  storage,
-	}, nil
+	go s.storage.StartHandleCommands(ctx, s.commandCh)
 
-}
-
-func (s *Server) StartServing() error {
+	stop := context.AfterFunc(ctx, closeListener)
+	defer stop()
 	for {
-		conn, err := s.listener.Accept()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		conn, err := listener.Accept()
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			return err
 		}
-		s.serveTcpConnection(conn)
+		err = s.serveTcpConnection(ctx, conn)
+
+		fmt.Printf("serveTcpConnection error: %s", err.Error())
 	}
 }
 
-func (s *Server) serveTcpConnection(conn net.Conn) {
-	defer func() {
+func (s *Server) serveTcpConnection(ctx context.Context, conn net.Conn) error {
+	closeConn := func() {
 		_ = conn.Close()
-	}()
+	}
+	defer closeConn()
+
+	stop := context.AfterFunc(ctx, closeConn)
+	defer stop()
 
 	decoder := resp.NewDecoder(conn)
 	encoder := resp.NewEncoder(conn)
 
 	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		command, err := decoder.Decode()
 		if err != nil {
-			return
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
+			return err
 		}
-		if err := s.handleCommand(command, encoder); err != nil {
-			return
+		if err := s.handleCommand(ctx, command, encoder); err != nil {
+			return err
 		}
 	}
 }
 
-func (s *Server) handleCommand(cmd resp.Command, encoder *resp.Encoder) error {
-	switch cmd.CommandType {
-	case resp.PING:
-		return s.handlePingCommand(cmd.Args, encoder)
-	case resp.GET:
-		return s.handleGetCommand(cmd.Args, encoder)
-	case resp.SET:
-		return s.handleSetCommand(cmd.Args, encoder)
-	case resp.DEL:
-		return s.handleDeleteCommand(cmd.Args, encoder)
-	case resp.EXISTS:
-		return s.handleExistsCommand(cmd.Args, encoder)
+func (s *Server) handleCommand(ctx context.Context, args resp.Args, encoder *resp.Encoder) error {
+	command := Command(string(args[0]))
+	switch command {
+	case PING:
+		if len(args) > 1 {
+			return encoder.WriteError(ErrWrongNumberArguments.Error())
+		}
+		return encoder.WriteSimpleString("PONG")
+	case GET:
+		result, err := s.handle(ctx, storage.GET, args)
+		if err != nil {
+			return encoder.WriteError(err.Error())
+		}
+		value, found := result.GetResult()
+		if !found {
+			return encoder.WriteNullBulkString()
+		}
+		return encoder.WriteBulkString(value)
+	case SET:
+		_, err := s.handle(ctx, storage.SET, args)
+		if err != nil {
+			return encoder.WriteError(err.Error())
+		}
+		return encoder.WriteSimpleString("OK")
+	case DEL:
+		result, err := s.handle(ctx, storage.DELETE, args)
+		if err != nil {
+			return encoder.WriteError(err.Error())
+		}
+		deletedKeys := result.DelResult()
+		return encoder.WriteInteger(int64(deletedKeys))
+	case EXISTS:
+		result, err := s.handle(ctx, storage.EXISTS, args)
+		if err != nil {
+			return encoder.WriteError(err.Error())
+		}
+		existedKeys := result.ExistsResult()
+		return encoder.WriteInteger(int64(existedKeys))
 	default:
-		return encoder.WriteError("unknown command")
+		return encoder.WriteError(ErrUnknownCommand.Error())
 	}
 }
 
-func (s *Server) Close() error {
-	return s.listener.Close()
+func (s *Server) handle(ctx context.Context, operation storage.Operation, args [][]byte) (storage.Result, error) {
+	resultCh := make(chan storage.Result)
+	cmd := storage.NewCommand(operation, resultCh, args[1:])
+	select {
+	case <-ctx.Done():
+		return storage.Result{}, ctx.Err()
+	case s.commandCh <- cmd:
+	}
+
+	select {
+	case <-ctx.Done():
+		return storage.Result{}, ctx.Err()
+	case result, ok := <-resultCh:
+		if !ok {
+			return storage.Result{}, nil
+		}
+		if err := result.Err(); err != nil {
+			return storage.Result{}, err
+		}
+		return result, nil
+	}
 }
