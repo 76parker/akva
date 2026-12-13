@@ -44,13 +44,26 @@ func TestEncoder(t *testing.T) {
 			})
 		}
 
+		t.Run("write_null_bulk_string", func(t *testing.T) {
+			var responseBuffer bytes.Buffer
+			encoder := resp.NewEncoder(&responseBuffer)
+
+			err := encoder.WriteNullBulkString()
+			require.NoError(t, err)
+			expected := []byte("$-1\r\n")
+			assert.Equal(t, expected, responseBuffer.Bytes())
+		})
+
 	})
 	t.Run("InvalidInputs", func(t *testing.T) {
-
-		t.Run("closed_tcp_connection", func(t *testing.T) {
+		t.Run("closed_tcp_connection_by_client", func(t *testing.T) {
 			encoder := resp.NewEncoder(closedWriter{})
-			err := encoder.WriteBulkString([]byte("val"))
-			require.ErrorIs(t, err, io.ErrClosedPipe)
+
+			writeBulkStringErr := encoder.WriteBulkString([]byte("val"))
+			assert.ErrorIs(t, writeBulkStringErr, io.ErrClosedPipe)
+
+			writeNullBulkStringErr := encoder.WriteNullBulkString()
+			assert.ErrorIs(t, writeNullBulkStringErr, io.ErrClosedPipe)
 		})
 	})
 }
