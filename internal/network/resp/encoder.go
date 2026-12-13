@@ -1,21 +1,25 @@
 package resp
 
 import (
+	"fmt"
 	"io"
 	"net"
 	"strconv"
 )
 
+var (
+	nullHeader = fmt.Appendf(nil, "%c-1\r\n", BulkStringHeader) // "$-1\r\n"
+	errHeader  = fmt.Appendf(nil, "%cERR ", ErrorHeader)        // "-ERR "
+)
+
 type Encoder struct {
 	responseWriter io.Writer
 	headerBuf      [32]byte
-	nullHeader     [3]byte
 }
 
 func NewEncoder(w io.Writer) *Encoder {
 	return &Encoder{
 		responseWriter: w,
-		nullHeader:     [3]byte{'$', '-', '1'},
 	}
 }
 
@@ -35,9 +39,31 @@ func (e *Encoder) WriteBulkString(bulkString []byte) error {
 }
 
 func (e *Encoder) WriteNullBulkString() error {
-	header := append(e.headerBuf[:0], e.nullHeader[:]...)
-	header = append(header, crlfBytes...)
+	_, err := e.responseWriter.Write(nullHeader)
+	return err
+}
 
+func (e *Encoder) WriteError(message string) error {
+	header := append(e.headerBuf[:0], errHeader...)
+	header = append(header, []byte(message)...)
+	header = append(header, crlfBytes...)
 	_, err := e.responseWriter.Write(header)
+	return err
+}
+
+func (e *Encoder) WriteSimpleString(value string) error {
+	header := append(e.headerBuf[:0], SimpleStringHeader)
+	header = append(header, []byte(value)...)
+	header = append(header, crlfBytes...)
+	_, err := e.responseWriter.Write(header)
+	return err
+}
+
+func (e *Encoder) WriteInteger(value int64) error {
+	header := append(e.headerBuf[:0], IntegerHeader)
+	header = strconv.AppendInt(header, value, 10)
+	header = append(header, crlfBytes...)
+	_, err := e.responseWriter.Write(header)
+
 	return err
 }

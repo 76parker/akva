@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+//nolint:gocognit
 func TestDecoder(t *testing.T) {
 
 	t.Parallel()
@@ -22,10 +23,10 @@ func TestDecoder(t *testing.T) {
 	type validTestCase struct {
 		name     string
 		input    string
-		expected resp.Request
+		expected resp.Command
 	}
 
-	var newValidTestCase = func(name, input string, expected [][]byte) validTestCase {
+	var newValidTestCase = func(name, input string, expected resp.Command) validTestCase {
 		return validTestCase{name: name, input: input, expected: expected}
 	}
 
@@ -39,39 +40,34 @@ func TestDecoder(t *testing.T) {
 		return invalidTestCase{name: name, input: input, expectedErr: expectedErr}
 	}
 
-	var expected = func(command string) [][]byte {
-		var exp [][]byte
-		for cmd := range strings.FieldsSeq(command) {
-			exp = append(exp, []byte(cmd))
+	var expected = func(commandType resp.CommandType, args ...string) resp.Command {
+		command := resp.Command{CommandType: commandType, Args: make([][]byte, len(args))}
+		for i, arg := range args {
+			command.Args[i] = []byte(arg)
 		}
-		return exp
+		return command
 	}
 	t.Run("ValidInputs", func(t *testing.T) {
 		testSuite := []validTestCase{
-			newValidTestCase("null_array", "*-1\r\n", nil),
+			newValidTestCase("null_array", "*-1\r\n", resp.Command{}),
 			newValidTestCase(
 				"simple_set_command",
 				"*3\r\n$3\r\nSET\r\n$6\r\nuser:1\r\n$4\r\nIvan\r\n",
-				expected("SET user:1 Ivan")),
+				expected(resp.SET, "user:1", "Ivan")),
 			newValidTestCase(
 				"simple_get_command",
 				"*2\r\n$3\r\nGET\r\n$10\r\nusername:1\r\n",
-				expected("GET username:1"),
-			),
-			newValidTestCase(
-				"multiple_commands",
-				"*5\r\n$3\r\nGET\r\n$5\r\nkey:1\r\n$3\r\nSET\r\n$5\r\nkey:2\r\n$5\r\nhello\r\n",
-				expected("GET key:1 SET key:2 hello"),
+				expected(resp.GET, "username:1"),
 			),
 			newValidTestCase(
 				"empty_bulk_string_in_get_command",
 				"*2\r\n$3\r\nGET\r\n$0\r\n\r\n",
-				resp.Request{[]byte("GET"), []byte("")},
+				expected(resp.GET, ""),
 			),
 			newValidTestCase(
 				"empty_bulk_string_in_set_command",
 				"*3\r\n$3\r\nSET\r\n$0\r\n\r\n$0\r\n\r\n",
-				resp.Request{[]byte("SET"), []byte(""), []byte("")},
+				expected(resp.SET, "", ""),
 			),
 		}
 		for _, tc := range testSuite {
@@ -102,7 +98,7 @@ func TestDecoder(t *testing.T) {
 			newInvalidTestCase(
 				"bulk_string_in_array_is_too_large",
 				"*2\r\n$3\r\nGET\r\n$9999999999\r\nkey\r\n",
-				resp.ErrBulkStringLengthIsTooLarge,
+				resp.ErrBulkStringSizeIsTooLarge,
 			),
 			newInvalidTestCase(
 				"invalid_bulk_string_header",

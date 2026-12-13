@@ -7,7 +7,10 @@ import (
 	"io"
 )
 
-type Request [][]byte
+type Command struct {
+	CommandType CommandType
+	Args        [][]byte
+}
 
 var (
 	crlfBytes = []byte{'\r', '\n'}
@@ -27,42 +30,45 @@ func NewDecoder(r io.Reader) *Decoder {
 }
 
 // Decode reads and decodes the RESP values from the input stream.
-func (d *Decoder) Decode() (Request, error) {
+func (d *Decoder) Decode() (Command, error) {
 	header, err := d.reader.ReadByte()
 	if err != nil {
-		return nil, err
+		return Command{}, err
 	}
-	isArray := header == ArrayHeader
-	if !isArray {
-		return nil, ErrInputIsNotArray
-	}
-	arrayLengthBytes, err := d.readLengthBytes()
+	arrayLen, err := d.parseArraySize(header)
 	if err != nil {
-		return nil, err
+		return Command{}, err
 	}
-	arrayLength, err := parseLengthFromBytes(arrayLengthBytes)
-	if err != nil {
-		return nil, err
-	}
-	isNullArray := arrayLength == -1
+	isNullArray := arrayLen == -1
 	if isNullArray {
-		return nil, nil
+		return Command{}, nil
 	}
-	if arrayLength > maxArrayElements || arrayLength <= 0 {
-		return nil, ErrInvalidLength
+	if arrayLen > maxArrayElements || arrayLen <= 0 {
+		return Command{}, ErrInvalidLength
 	}
-	elements := make([][]byte, arrayLength)
-	for i := range arrayLength {
+	bulkString, err := d.readNextBulkString()
+	if err != nil {
+		return Command{}, err
+	}
+	commandType, err := dispatchCommandType(bytes.TrimSuffix(bulkString, crlfBytes))
+	if err != nil {
+		return Command{}, err
+	}
+	args := make([][]byte, arrayLen-1)
+	for i := range args {
 		bulkString, err := d.readNextBulkString()
 		if err != nil {
-			return nil, err
+			return Command{}, err
 		}
-		elements[i] = bytes.TrimSuffix(bulkString, crlfBytes)
+		args[i] = bytes.TrimSuffix(bulkString, crlfBytes)
 	}
-	return elements, nil
+	return Command{
+		CommandType: commandType,
+		Args:        args,
+	}, nil
 }
 
-func parseLengthFromBytes(data []byte) (int, error) {
+func parseSizeFromBytes(data []byte) (int, error) {
 	if len(data) == 0 {
 		return 0, ErrInvalidLength
 	}
@@ -85,7 +91,7 @@ func parseLengthFromBytes(data []byte) (int, error) {
 	return length, nil
 }
 
-func (d *Decoder) readLengthBytes() ([]byte, error) {
+func (d *Decoder) readSizeFromBytes() ([]byte, error) {
 	h, err := d.reader.ReadSlice('\n')
 	if err != nil {
 		if errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) {
@@ -111,18 +117,18 @@ func (d *Decoder) readNextBulkString() ([]byte, error) {
 	if !isBulkString {
 		return nil, ErrInvalidBulkStringHeader
 	}
-	lengthBytes, err := d.readLengthBytes()
+	sizeBytes, err := d.readSizeFromBytes()
 	if err != nil {
 		return nil, err
 	}
-	bulkStringLength, err := parseLengthFromBytes(lengthBytes)
+	bulkStringSize, err := parseSizeFromBytes(sizeBytes)
 	if err != nil {
 		return nil, err
 	}
-	if bulkStringLength > maxBulkStringSize {
-		return nil, ErrBulkStringLengthIsTooLarge
+	if bulkStringSize > maxBulkStringSize {
+		return nil, ErrBulkStringSizeIsTooLarge
 	}
-	bulkString := make([]byte, bulkStringLength+2)
+	bulkString := make([]byte, bulkStringSize+2)
 	if _, err := io.ReadFull(d.reader, bulkString); err != nil {
 		if errors.Is(err, io.EOF) {
 			return nil, io.ErrUnexpectedEOF
@@ -132,5 +138,39 @@ func (d *Decoder) readNextBulkString() ([]byte, error) {
 	if !bytes.HasSuffix(bulkString, crlfBytes) {
 		return nil, ErrNoCRLF
 	}
-	return bulkString, nil
+	return bytes.TrimSuffix(bulkString, crlfBytes), nil
+}
+
+// parse array size from raw header (*3\r\n -> 3).
+func (d *Decoder) parseArraySize(header HeaderType) (int, error) {
+	isArray := header == ArrayHeader
+	if !isArray {
+		return 0, ErrInputIsNotArray
+	}
+	arraySizeBytes, err := d.readSizeFromBytes()
+	if err != nil {
+		return 0, err
+	}
+	size, err := parseSizeFromBytes(arraySizeBytes)
+	if err != nil {
+		return 0, err
+	}
+	return size, nil
+}
+
+func dispatchCommandType(bulkString []byte) (CommandType, error) {
+	switch CommandType(string(bulkString)) {
+	case GET:
+		return GET, nil
+	case SET:
+		return SET, nil
+	case PING:
+		return PING, nil
+	case DEL:
+		return DEL, nil
+	case EXISTS:
+		return EXISTS, nil
+	default:
+		return "", ErrUnknownCommand
+	}
 }
