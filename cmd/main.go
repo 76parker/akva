@@ -16,7 +16,7 @@ import (
 func main() {
 
 	address := os.Getenv("AKVA_ADDRESS")
-	profilingPort := os.Getenv("AKVA_PROFILING_PORT")
+	profilingPort := os.Getenv("AKVA_PPROF_ADDRES")
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),

@@ -8,8 +8,7 @@ import (
 	"time"
 )
 
-func StartProfilingServer(port string) (*http.Server, error) {
-	address := net.JoinHostPort("127.0.0.1", port)
+func StartProfilingServer(address string) (*http.Server, error) {
 
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
@@ -17,6 +16,7 @@ func StartProfilingServer(port string) (*http.Server, error) {
 	}
 
 	pprofServer := &http.Server{
+		Addr:              address,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

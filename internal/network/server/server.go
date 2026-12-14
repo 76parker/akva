@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"syscall"
 )
 
 type StorageHandler interface {
@@ -52,9 +53,12 @@ func (s *Server) StartListening(ctx context.Context, address string) error {
 			return err
 		}
 		go func() {
-			err = s.serveTcpConnection(ctx, conn)
-			if !errors.Is(err, io.EOF) {
-				fmt.Printf("serveTcpConnection error: %s", err.Error())
+			err := s.serveTcpConnection(ctx, conn)
+			if err != nil &&
+				!errors.Is(err, io.EOF) &&
+				!errors.Is(err, syscall.ECONNRESET) &&
+				!errors.Is(err, net.ErrClosed) {
+				fmt.Printf("serveTcpConnection error: %v\n", err)
 			}
 		}()
 	}
