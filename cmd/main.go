@@ -16,7 +16,7 @@ import (
 func main() {
 
 	address := os.Getenv("AKVA_ADDRESS")
-	profilingPort := os.Getenv("AKVA_PROFILER_ADDRES")
+	profilingAddress := os.Getenv("AKVA_PROFILER_ADDRES")
 
 	ctx, stop := signal.NotifyContext(
 		context.Background(),
@@ -25,7 +25,7 @@ func main() {
 	)
 	defer stop()
 
-	pprofServer, err := server.StartProfilingServer(profilingPort)
+	pprofServer, err := server.StartProfilingServer(profilingAddress)
 	if err != nil {
 		log.Printf("start profiling server error: %v\n", err)
 	} else {
