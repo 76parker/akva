@@ -74,16 +74,8 @@ func TestHandleCommands(t *testing.T) {
 	for _, tc := range testSuite {
 		t.Run(tc.name, func(t *testing.T) {
 			owner := storage.New()
-			commands := make(chan storage.Command)
-			ownerDone := make(chan struct{})
-			go func() {
-				defer close(ownerDone)
-				owner.StartHandleCommands(t.Context(), commands)
-			}()
-
 			server, err := New(owner)
 			require.NoError(t, err)
-			server.commandCh = commands
 			serverConn, clientConn := net.Pipe()
 			serverDone := make(chan struct{})
 			go func() {
@@ -94,12 +86,6 @@ func TestHandleCommands(t *testing.T) {
 				_ = clientConn.Close()
 				select {
 				case <-serverDone:
-					close(commands)
-					select {
-					case <-ownerDone:
-					case <-time.After(time.Second):
-						t.Error("storage owner did not stop")
-					}
 				case <-time.After(time.Second):
 					t.Error("connection handler did not stop")
 				}

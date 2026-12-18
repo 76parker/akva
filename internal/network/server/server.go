@@ -2,7 +2,6 @@ package server
 
 import (
 	"akva/internal/network/resp"
-	"akva/internal/storage"
 	"context"
 	"errors"
 	"fmt"
@@ -11,19 +10,20 @@ import (
 	"syscall"
 )
 
-type StorageHandler interface {
-	StartHandleCommands(ctx context.Context, commands <-chan storage.Command)
+type Storage interface {
+	Get(key []byte) ([]byte, bool)
+	Set(key, value []byte)
+	Delete(keys ...[]byte) int
+	Exists(keys ...[]byte) int
 }
 
 type Server struct {
-	storage   StorageHandler
-	commandCh chan storage.Command
+	storage Storage
 }
 
-func New(handler StorageHandler) (*Server, error) {
+func New(handler Storage) (*Server, error) {
 	return &Server{
-		storage:   handler,
-		commandCh: make(chan storage.Command),
+		storage: handler,
 	}, nil
 }
 
@@ -36,8 +36,6 @@ func (s *Server) StartListening(ctx context.Context, address string) error {
 		_ = listener.Close()
 	}
 	defer closeListener()
-
-	go s.storage.StartHandleCommands(ctx, s.commandCh)
 
 	stop := context.AfterFunc(ctx, closeListener)
 	defer stop()
@@ -87,13 +85,13 @@ func (s *Server) serveTcpConnection(ctx context.Context, conn net.Conn) error {
 			}
 			return err
 		}
-		if err := s.handleCommand(ctx, command, encoder); err != nil {
+		if err := s.handleCommand(command, encoder); err != nil {
 			return err
 		}
 	}
 }
 
-func (s *Server) handleCommand(ctx context.Context, args resp.Args, encoder *resp.Encoder) error {
+func (s *Server) handleCommand(args resp.Args, encoder *resp.Encoder) error {
 	command := Command(string(args[0]))
 	switch command {
 	case PING:
@@ -102,59 +100,33 @@ func (s *Server) handleCommand(ctx context.Context, args resp.Args, encoder *res
 		}
 		return encoder.WriteSimpleString("PONG")
 	case GET:
-		result, err := s.handle(ctx, storage.GET, args)
-		if err != nil {
-			return encoder.WriteError(err.Error())
+		if len(args) != 2 {
+			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
-		value, found := result.GetResult()
+		value, found := s.storage.Get(args[1])
 		if !found {
 			return encoder.WriteNullBulkString()
 		}
 		return encoder.WriteBulkString(value)
 	case SET:
-		_, err := s.handle(ctx, storage.SET, args)
-		if err != nil {
-			return encoder.WriteError(err.Error())
+		if len(args) != 3 {
+			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
+		s.storage.Set(args[1], args[2])
 		return encoder.WriteSimpleString("OK")
 	case DEL:
-		result, err := s.handle(ctx, storage.DELETE, args)
-		if err != nil {
-			return encoder.WriteError(err.Error())
+		if len(args) < 2 {
+			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
-		deletedKeys := result.DelResult()
+		deletedKeys := s.storage.Delete(args[1:]...)
 		return encoder.WriteInteger(int64(deletedKeys))
 	case EXISTS:
-		result, err := s.handle(ctx, storage.EXISTS, args)
-		if err != nil {
-			return encoder.WriteError(err.Error())
+		if len(args) < 2 {
+			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
-		existedKeys := result.ExistsResult()
+		existedKeys := s.storage.Exists(args[1:]...)
 		return encoder.WriteInteger(int64(existedKeys))
 	default:
 		return encoder.WriteError(ErrUnknownCommand.Error())
-	}
-}
-
-func (s *Server) handle(ctx context.Context, operation storage.Operation, args [][]byte) (storage.Result, error) {
-	resultCh := make(chan storage.Result)
-	cmd := storage.NewCommand(operation, resultCh, args[1:])
-	select {
-	case <-ctx.Done():
-		return storage.Result{}, ctx.Err()
-	case s.commandCh <- cmd:
-	}
-
-	select {
-	case <-ctx.Done():
-		return storage.Result{}, ctx.Err()
-	case result, ok := <-resultCh:
-		if !ok {
-			return storage.Result{}, nil
-		}
-		if err := result.Err(); err != nil {
-			return storage.Result{}, err
-		}
-		return result, nil
 	}
 }

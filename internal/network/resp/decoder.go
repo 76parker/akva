@@ -17,10 +17,17 @@ var (
 const (
 	maxArrayElements  = 1024 * 1024
 	maxBulkStringSize = 536_870_912 // 512 MB
+	maxKeySize        = 1024
+	maxCommandSize    = 22
+
+	crlfSize = 2
 )
 
 type Decoder struct {
 	reader *bufio.Reader
+
+	commandBuf [maxCommandSize + crlfSize]byte // reusable buffer for first argument in RESP input
+	getKeyBuf  [maxKeySize + crlfSize]byte     // reusable buffer for keys, only for GET commands
 }
 
 func NewDecoder(r io.Reader) *Decoder {
@@ -45,7 +52,13 @@ func (d *Decoder) Decode() (Args, error) {
 		return nil, ErrInvalidLength
 	}
 	args := make(Args, arrayLen)
-	for i := range args {
+	cmd, err := d.readCommand()
+	if err != nil {
+		return nil, err
+	}
+	args[0] = cmd
+
+	for i := 1; i < arrayLen; i++ {
 		bulkString, err := d.readNextBulkString()
 		if err != nil {
 			return nil, err
@@ -143,4 +156,40 @@ func (d *Decoder) parseArraySize(header HeaderType) (int, error) {
 		return 0, err
 	}
 	return size, nil
+}
+
+func (d *Decoder) readCommand() ([]byte, error) {
+	header, err := d.reader.ReadByte()
+	if err != nil {
+		return nil, err
+	}
+	isBulkString := header == BulkStringHeader
+	if !isBulkString {
+		return nil, ErrInvalidBulkStringHeader
+	}
+	sizeBytes, err := d.readSizeFromBytes()
+	if err != nil {
+		return nil, err
+	}
+	commandSize, err := parseSizeFromBytes(sizeBytes)
+	if err != nil {
+		return nil, err
+	}
+	if commandSize <= 0 {
+		return nil, ErrInvalidLength
+	}
+	if commandSize > maxCommandSize {
+		return nil, ErrCommandSizeTooLarge
+	}
+	cmdBuff := d.commandBuf[:commandSize+2]
+	if _, err := io.ReadFull(d.reader, cmdBuff); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, io.ErrUnexpectedEOF
+		}
+		return nil, err
+	}
+	if !bytes.HasSuffix(cmdBuff, crlfBytes) {
+		return nil, ErrNoCRLF
+	}
+	return cmdBuff[:commandSize], nil
 }

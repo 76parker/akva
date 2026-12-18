@@ -8,8 +8,35 @@ tasks:
     desc: Start the Akva server
     env:
       AKVA_ADDRESS: '{{.AKVA_ADDRESS | default "127.0.0.1:6380"}}'
-      AKVA_PROFILING_PORT: '{{.AKVA_PROFILING_PORT | default "6060"}}'
-    cmd: go run ./cmd
+      AKVA_PROFILER_ADDRES: '{{.AKVA_PROFILER_ADDRES | default "127.0.0.1:6060"}}'
+    cmd: go run ./cmd/akva
+
+  profile:
+    desc: Profile Akva under load
+    env:
+      AKVA_ADDRESS: '{{.AKVA_ADDRESS | default "127.0.0.1:6380"}}'
+      AKVA_PROFILER_ADDRES: '{{.AKVA_PROFILER_ADDRES | default "127.0.0.1:6060"}}'
+    cmd: go run ./cmd/profile
+
+  view-pprof:
+    desc: Open profile data in the pprof web interface
+    silent: true
+    vars:
+      PROFILE_TYPE: '{{.PROFILE_TYPE | default "heap"}}'
+    requires:
+      vars:
+        - PROFILE_DIR
+        - name: PROFILE_TYPE
+          enum: [heap, cpu]
+    env:
+      VIEW_PPROF_DIR: "{{.PROFILE_DIR}}"
+      VIEW_PPROF_TYPE: "{{.PROFILE_TYPE}}"
+    cmd: |
+      if [ "$VIEW_PPROF_TYPE" = heap ]; then
+        go tool pprof -http=localhost:6060 -sample_index=alloc_space "$VIEW_PPROF_DIR/heap.pprof"
+      else
+        go tool pprof -http=localhost:6060 "$VIEW_PPROF_DIR/cpu.pprof"
+      fi
 
   test:
     desc: Run individual tests
@@ -33,23 +60,6 @@ tasks:
   lint:
     desc: Run golangci-lint
     cmd: golangci-lint run ./...
-
-  bench-mem:
-    desc: Run benchmarks
-    requires:
-      vars:
-        - name: BENCHMARK
-          enum:
-            - BenchmarkDecode # ./internal/network/resp/resp_bench_test.go
-    cmds:
-      - >
-        go test ./internal/network/resp
-        -bench='^{{.BENCHMARK}}$'
-        -benchmem
-        -memprofile=bench/mem.prof
-        -memprofilerate=1
-        -run='^$'
-      - go tool pprof -http=:8080 {{.ARTIFACTS_DIR}}/mem.prof
 
   clear:
     desc: Clean generated files and code
