@@ -21,6 +21,19 @@ type Server struct {
 	storage Storage
 }
 
+// flushReader sends completed replies before a read can wait for more input.
+type flushReader struct {
+	conn    net.Conn
+	encoder *resp.Encoder
+}
+
+func (r *flushReader) Read(p []byte) (int, error) {
+	if err := r.encoder.Flush(); err != nil {
+		return 0, err
+	}
+	return r.conn.Read(p)
+}
+
 func New(handler Storage) (*Server, error) {
 	return &Server{
 		storage: handler,
@@ -71,19 +84,22 @@ func (s *Server) serveTcpConnection(ctx context.Context, conn net.Conn) error {
 	stop := context.AfterFunc(ctx, closeConn)
 	defer stop()
 
-	decoder := resp.NewDecoder(conn)
 	encoder := resp.NewEncoder(conn)
+	decoder := resp.NewDecoder(&flushReader{conn: conn, encoder: encoder})
 
 	for {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		command, err := decoder.Decode()
+		if err == nil && len(command) == 0 {
+			err = resp.ErrInvalidLength
+		}
 		if err != nil {
 			if ctxErr := ctx.Err(); ctxErr != nil {
 				return ctxErr
 			}
-			return err
+			return errors.Join(err, encoder.Flush())
 		}
 		if err := s.handleCommand(command, encoder); err != nil {
 			return err
@@ -92,14 +108,14 @@ func (s *Server) serveTcpConnection(ctx context.Context, conn net.Conn) error {
 }
 
 func (s *Server) handleCommand(args resp.Args, encoder *resp.Encoder) error {
-	command := Command(string(args[0]))
+	command := resp.Command(string(args[0]))
 	switch command {
-	case PING:
+	case resp.PING:
 		if len(args) > 1 {
 			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
 		return encoder.WriteSimpleString("PONG")
-	case GET:
+	case resp.GET:
 		if len(args) != 2 {
 			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
@@ -108,19 +124,19 @@ func (s *Server) handleCommand(args resp.Args, encoder *resp.Encoder) error {
 			return encoder.WriteNullBulkString()
 		}
 		return encoder.WriteBulkString(value)
-	case SET:
+	case resp.SET:
 		if len(args) != 3 {
 			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
 		s.storage.Set(args[1], args[2])
 		return encoder.WriteSimpleString("OK")
-	case DEL:
+	case resp.DEL:
 		if len(args) < 2 {
 			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}
 		deletedKeys := s.storage.Delete(args[1:]...)
 		return encoder.WriteInteger(int64(deletedKeys))
-	case EXISTS:
+	case resp.EXISTS:
 		if len(args) < 2 {
 			return encoder.WriteError(ErrWrongNumberArguments.Error())
 		}

@@ -3,3 +3,7 @@
 bench/*
 .artifacts/*
 profiles_*
+compose.benchmark.yml
+Dockerfile
+benchmarks
+.dockerignore

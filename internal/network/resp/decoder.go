@@ -10,24 +10,9 @@ import (
 // Args contains the elements of a RESP command, including its name at index 0.
 type Args [][]byte
 
-var (
-	crlfBytes = []byte{'\r', '\n'}
-)
-
-const (
-	maxArrayElements  = 1024 * 1024
-	maxBulkStringSize = 536_870_912 // 512 MB
-	maxKeySize        = 1024
-	maxCommandSize    = 22
-
-	crlfSize = 2
-)
-
 type Decoder struct {
 	reader *bufio.Reader
-
-	commandBuf [maxCommandSize + crlfSize]byte // reusable buffer for first argument in RESP input
-	getKeyBuf  [maxKeySize + crlfSize]byte     // reusable buffer for keys, only for GET commands
+	buf    decoderBuffer
 }
 
 func NewDecoder(r io.Reader) *Decoder {
@@ -51,21 +36,13 @@ func (d *Decoder) Decode() (Args, error) {
 	if arrayLen > maxArrayElements || arrayLen <= 0 {
 		return nil, ErrInvalidLength
 	}
-	args := make(Args, arrayLen)
-	cmd, err := d.readCommand()
+
+	args, err := d.readBulkStringArray(arrayLen)
 	if err != nil {
 		return nil, err
 	}
-	args[0] = cmd
-
-	for i := 1; i < arrayLen; i++ {
-		bulkString, err := d.readNextBulkString()
-		if err != nil {
-			return nil, err
-		}
-		args[i] = bulkString
-	}
 	return args, nil
+
 }
 
 func parseSizeFromBytes(data []byte) (int, error) {
@@ -108,39 +85,6 @@ func (d *Decoder) readSizeFromBytes() ([]byte, error) {
 	return bytes.TrimSuffix(h, crlfBytes), nil
 }
 
-func (d *Decoder) readNextBulkString() ([]byte, error) {
-	header, err := d.reader.ReadByte()
-	if err != nil {
-		return nil, err
-	}
-	isBulkString := header == BulkStringHeader
-	if !isBulkString {
-		return nil, ErrInvalidBulkStringHeader
-	}
-	sizeBytes, err := d.readSizeFromBytes()
-	if err != nil {
-		return nil, err
-	}
-	bulkStringSize, err := parseSizeFromBytes(sizeBytes)
-	if err != nil {
-		return nil, err
-	}
-	if bulkStringSize > maxBulkStringSize {
-		return nil, ErrBulkStringSizeIsTooLarge
-	}
-	bulkString := make([]byte, bulkStringSize+2)
-	if _, err := io.ReadFull(d.reader, bulkString); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil, io.ErrUnexpectedEOF
-		}
-		return nil, err
-	}
-	if !bytes.HasSuffix(bulkString, crlfBytes) {
-		return nil, ErrNoCRLF
-	}
-	return bytes.TrimSuffix(bulkString, crlfBytes), nil
-}
-
 // parse array size from raw header (*3\r\n -> 3).
 func (d *Decoder) parseArraySize(header HeaderType) (int, error) {
 	isArray := header == ArrayHeader
@@ -158,38 +102,77 @@ func (d *Decoder) parseArraySize(header HeaderType) (int, error) {
 	return size, nil
 }
 
-func (d *Decoder) readCommand() ([]byte, error) {
+func (d *Decoder) readBulkStringSize() (int, bool, error) {
+
+	var isNullBulkString bool
 	header, err := d.reader.ReadByte()
 	if err != nil {
-		return nil, err
+		return 0, false, err
 	}
 	isBulkString := header == BulkStringHeader
 	if !isBulkString {
-		return nil, ErrInvalidBulkStringHeader
+		return 0, false, ErrInvalidBulkStringHeader
 	}
 	sizeBytes, err := d.readSizeFromBytes()
 	if err != nil {
-		return nil, err
+		return 0, false, err
 	}
-	commandSize, err := parseSizeFromBytes(sizeBytes)
+	size, err := parseSizeFromBytes(sizeBytes)
 	if err != nil {
-		return nil, err
+		return 0, false, err
 	}
-	if commandSize <= 0 {
-		return nil, ErrInvalidLength
+	isNull := size == -1
+	if isNull {
+		return 0, true, nil
 	}
-	if commandSize > maxCommandSize {
-		return nil, ErrCommandSizeTooLarge
+	size += crlfSize
+	if size > maxValueSize {
+		return 0, false, ErrBulkStringSizeIsTooLarge
 	}
-	cmdBuff := d.commandBuf[:commandSize+2]
-	if _, err := io.ReadFull(d.reader, cmdBuff); err != nil {
+
+	return size, isNullBulkString, nil
+}
+
+// read from io.Reader (in particular, TCP socket) to buf.
+func read(r io.Reader, buf []byte) error {
+	if _, err := io.ReadFull(r, buf); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, io.ErrUnexpectedEOF
+			return io.ErrUnexpectedEOF
 		}
-		return nil, err
+		return err
 	}
-	if !bytes.HasSuffix(cmdBuff, crlfBytes) {
-		return nil, ErrNoCRLF
+	if !bytes.HasSuffix(buf, crlfBytes) {
+		return ErrNoCRLF
 	}
-	return cmdBuff[:commandSize], nil
+	return nil
+}
+
+func (d *Decoder) readBulkStringArray(arrayLen int) (Args, error) {
+	args := make(Args, arrayLen)
+	var command Command
+	for i := range arrayLen {
+		size, isNull, err := d.readBulkStringSize()
+		if err != nil {
+			return nil, err
+		}
+		if isNull {
+			return nil, ErrInvalidBulkStringLength
+		}
+		buf, err := d.buf.new(command, i, size)
+		if err != nil {
+			return nil, err
+		}
+		if err := read(d.reader, buf); err != nil {
+			return nil, err
+		}
+		args[i] = buf[:size-crlfSize]
+		if i == 0 {
+			command = Command(string(args[i]))
+		}
+	}
+	return args, nil
+}
+
+func (d *Decoder) Buffered() int {
+	return d.reader.Buffered()
 }

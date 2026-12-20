@@ -54,6 +54,7 @@ func TestEncoder(t *testing.T) {
 					encoder := resp.NewEncoder(&responseBuffer)
 					err := encoder.WriteBulkString([]byte(tc.input))
 					require.NoError(t, err)
+					require.NoError(t, encoder.Flush())
 					assert.Equal(t, []byte(tc.expected), responseBuffer.Bytes())
 				})
 			}
@@ -66,7 +67,8 @@ func TestEncoder(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					encoder := resp.NewEncoder(closedWriter{})
 					err := encoder.WriteBulkString([]byte(tc.input))
-					assert.ErrorIs(t, err, tc.expectedErr)
+					require.NoError(t, err)
+					assert.ErrorIs(t, encoder.Flush(), tc.expectedErr)
 				})
 			}
 		})
@@ -85,6 +87,7 @@ func TestEncoder(t *testing.T) {
 					encoder := resp.NewEncoder(&responseBuffer)
 					err := encoder.WriteSimpleString(tc.input)
 					require.NoError(t, err)
+					require.NoError(t, encoder.Flush())
 					assert.Equal(t, []byte(tc.expected), responseBuffer.Bytes())
 				})
 			}
@@ -97,7 +100,8 @@ func TestEncoder(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					encoder := resp.NewEncoder(closedWriter{})
 					err := encoder.WriteSimpleString(tc.input)
-					assert.ErrorIs(t, err, tc.expectedErr)
+					require.NoError(t, err)
+					assert.ErrorIs(t, encoder.Flush(), tc.expectedErr)
 				})
 			}
 		})
@@ -119,6 +123,7 @@ func TestEncoder(t *testing.T) {
 					require.NoError(t, err)
 					err = encoder.WriteInteger(value)
 					require.NoError(t, err)
+					require.NoError(t, encoder.Flush())
 					assert.Equal(t, []byte(tc.expected), responseBuffer.Bytes())
 				})
 			}
@@ -133,7 +138,8 @@ func TestEncoder(t *testing.T) {
 					value, err := strconv.ParseInt(tc.input, 10, 64)
 					require.NoError(t, err)
 					err = encoder.WriteInteger(value)
-					assert.ErrorIs(t, err, tc.expectedErr)
+					require.NoError(t, err)
+					assert.ErrorIs(t, encoder.Flush(), tc.expectedErr)
 				})
 			}
 		})
@@ -150,6 +156,7 @@ func TestEncoder(t *testing.T) {
 					encoder := resp.NewEncoder(&responseBuffer)
 					err := encoder.WriteNullBulkString()
 					require.NoError(t, err)
+					require.NoError(t, encoder.Flush())
 					assert.Equal(t, []byte(tc.expected), responseBuffer.Bytes())
 				})
 			}
@@ -162,7 +169,8 @@ func TestEncoder(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					encoder := resp.NewEncoder(closedWriter{})
 					err := encoder.WriteNullBulkString()
-					assert.ErrorIs(t, err, tc.expectedErr)
+					require.NoError(t, err)
+					assert.ErrorIs(t, encoder.Flush(), tc.expectedErr)
 				})
 			}
 		})
@@ -184,6 +192,7 @@ func TestEncoder(t *testing.T) {
 					encoder := resp.NewEncoder(&responseBuffer)
 					err := encoder.WriteError(tc.input)
 					require.NoError(t, err)
+					require.NoError(t, encoder.Flush())
 					assert.Equal(t, []byte(tc.expected), responseBuffer.Bytes())
 				})
 			}
@@ -196,7 +205,8 @@ func TestEncoder(t *testing.T) {
 				t.Run(tc.name, func(t *testing.T) {
 					encoder := resp.NewEncoder(closedWriter{})
 					err := encoder.WriteError(tc.input)
-					assert.ErrorIs(t, err, tc.expectedErr)
+					require.NoError(t, err)
+					assert.ErrorIs(t, encoder.Flush(), tc.expectedErr)
 				})
 			}
 		})
