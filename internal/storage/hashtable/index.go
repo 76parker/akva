@@ -8,6 +8,14 @@ func calculateHash(key []byte) keyHash {
 	return keyHash(xxhash.Sum64(key))
 }
 
-type position uint64
+type index map[keyHash]offset
 
-type index map[keyHash]position
+func (i index) add(h keyHash, startPosition offset) {
+	i[h] = startPosition
+}
+
+func (i index) find(h keyHash) (offset, bool) {
+	offset, bool := i[h]
+
+	return offset, bool
+}
