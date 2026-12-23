@@ -1,19 +1,20 @@
 package allocator
 
-type SlabClass struct {
+type slabClass struct {
 	sizeClass    uint32
 	slotsPerPage uint32
-
-	pages    [][]byte
-	freeList []byte
+	pages        []*page
 }
 
-func NewSlabClass(sizeClass uint32) (*SlabClass, error) {
-	if sizeClass == 0 || sizeClass > maxSlotSize {
+func newSlabClass(sizeClass uint32) (*slabClass, error) {
+	if sizeClass == 0 ||
+		sizeClass > maxSlotSize ||
+		sizeClass < minSlotSize ||
+		sizeClass%minAlignment != 0 {
 		return nil, ErrInvalidSizeClass
 	}
 
-	return &SlabClass{
+	return &slabClass{
 		sizeClass:    sizeClass,
 		slotsPerPage: pageSize / sizeClass,
 	}, nil
