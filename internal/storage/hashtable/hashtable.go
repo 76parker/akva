@@ -12,10 +12,6 @@ func (o offset) chunkOffset() uint64 {
 	return uint64(o) % chunkSize
 }
 
-func (o offset) advance(size uint64) offset {
-	return o + offset(size)
-}
-
 type bucket struct {
 	index index
 
@@ -30,10 +26,9 @@ func (b *bucket) set(k, v []byte) {
 	chunkID := b.offset.chunkID()
 	offset := b.offset.chunkOffset()
 
-	written := b.chunks.write(chunkID, offset, k, v)
+	writtenBytes := b.chunks.write(chunkID, offset, k, v)
 
-	b.offset = b.offset.advance(written)
-
+	b.shiftWriteOffset(writtenBytes)
 	hash := calculateHash(k)
 	b.index.add(hash, position)
 }
@@ -56,4 +51,8 @@ func (b *bucket) get(k []byte) ([]byte, bool) {
 		// TODO: handle collision
 	}
 	return v, true
+}
+
+func (b bucket) shiftWriteOffset(size uint64) {
+	b.offset = b.offset + offset(size)
 }
